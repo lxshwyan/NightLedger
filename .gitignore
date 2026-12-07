@@ -1,0 +1,9 @@
+.build/
+.build-tests/
+dist/
+.DS_Store
+.impeccable/
+.swiftpm/
+.env
+.env.*
+xcuserdata/

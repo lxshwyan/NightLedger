@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>app.nightledger.desktop</string>
+<key>CFBundleName</key><string>眠迹</string><key>CFBundleDisplayName</key><string>眠迹</string>
+<key>CFBundleExecutable</key><string>NightLedger</string>
+<key>CFBundleIconFile</key><string>AppIcon</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>CFBundleShortVersionString</key><string>1.6.0</string><key>CFBundleVersion</key><string>8</string>
+<key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
+<key>NSBluetoothAlwaysUsageDescription</key><string>启用合盖规则后，眠迹会在电池供电的合盖睡眠时关闭蓝牙，并在开盖后恢复。</string>
+</dict></plist>
