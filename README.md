@@ -2,6 +2,14 @@
 
 早上打开 MacBook，昨晚合盖后掉了多少电？眠迹把系统电源日志整理成睡眠报告，让你回看电量、后台唤醒和当时的电源请求。无需账号，报告和备注保存在本机。
 
+## 下载安装
+
+**[下载眠迹 1.6.0 测试版（DMG）](https://github.com/lxshwyan/NightLedger/releases/download/v1.6.0/NightLedger-1.6.0-macOS-arm64.dmg)** · [版本说明与 SHA-256 校验值](https://github.com/lxshwyan/NightLedger/releases/tag/v1.6.0)
+
+适用于 **Apple 芯片（M 系列）、macOS 14 或更高版本**。打开 DMG，把「眠迹」拖到「应用程序」，无需安装 Xcode。本次未提供 Intel 安装包。
+
+此测试版仅使用本机 ad hoc 签名，未经 Apple 公证。macOS 首次打开时可能会拦截；请按自己的安全要求决定是否试用。详见 [Apple 的说明](https://support.apple.com/zh-cn/102445)。
+
 ## 你能看到什么
 
 - **睡眠报告**按一次完整合盖展示起止电量、睡眠时长、后台唤醒和电量曲线。
@@ -20,7 +28,7 @@
 open "dist/眠迹.app"
 ```
 
-构建脚本会生成包含图标的应用包，并使用本机 ad hoc 签名。这里提供的是源码构建方式，未提供经 Apple 公证的安装包。
+构建脚本会生成包含图标的应用包，并使用本机 ad hoc 签名。
 
 运行测试时需使用完整 Xcode 的开发工具。如果 Xcode 装在默认位置，可以使用以下命令。
 
