@@ -14,6 +14,7 @@ final class QuickActions:ObservableObject {
     @Published private(set) var reading=false
     @Published var issue:String?
     @Published var listError:String?
+    @Published var blockAwake=false
     var menuChanged:(()->Void)?
     private var assertion:IOPMAssertionID?, expiry:Timer?, lastExternal:Bool?
     func choose(_ minutes:Int){duration=AwakeDuration.minutes(minutes);prefs.set(duration,forKey:"quick.duration");menuChanged?()}
@@ -24,6 +25,7 @@ final class QuickActions:ObservableObject {
         lastExternal=external
     }
     func start(){
+        guard !blockAwake else{issue="当前场景优先省电，请先结束场景。";return}
         guard assertion == nil else{return}
         issue=nil
         let length=TimeInterval(duration*60)

@@ -27,7 +27,9 @@ struct BatteryView:View {
                             }.clipShape(Capsule())
                         }}.accessibilityHidden(true)
                     }
-                    Text(b.reading?.minutes.map{(b.reading?.charging == true ? "距充满约 " : "预计可用 ")+String($0)+" 分钟"} ?? (b.lowPower ? "低电量模式已开启" : "低电量模式未开启")).font(.callout).foregroundStyle(frost)
+                    if b.reading?.external==false || b.reading?.charging==true {Text(b.estimate).font(.callout).foregroundStyle(frost)
+                        .help("按最近一小时内连续放电样本估算。充电目标按当前速度推算，实际时间随负载和充电策略变化。")}
+                    if b.lowPower {Label("低电量模式",systemImage:"leaf").font(.caption).foregroundStyle(peach)}
                 }
             }.padding(.horizontal,22).padding(.vertical,16).background(sky,in:RoundedRectangle(cornerRadius:13))
             HStack{metric("电池状况",b.health.condition);Divider().frame(height:30);metric("最大容量",b.health.capacity);Divider().frame(height:30);metric("循环次数",b.health.cycles)}.padding(.vertical,16)

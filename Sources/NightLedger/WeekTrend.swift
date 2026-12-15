@@ -23,6 +23,7 @@ struct WeekTrend:View {
                     Text("近 7 晚掉电").font(.headline)
                     Explain("图表怎么看？","数字表示掉电的百分点。例如 57% 降到 55% 记为 2。横线代表没有符合条件的记录。点按日期查看详情。")
                     Spacer()
+                    Button("30 天日历"){m.review(0)}.buttonStyle(.link)
                     Button {m.weekWakes=false;m.navigate(6)} label:{Label("睡眠周报",systemImage:"chart.bar")}.buttonStyle(.link)
                 }
             } else {

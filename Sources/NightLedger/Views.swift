@@ -47,6 +47,8 @@ struct Dashboard:View {
             List(selection:selection) {
                 Label("今日概览",systemImage:"house").tag(8)
                 Label("睡眠分析",systemImage:"chart.xyaxis.line").tag(0)
+                Label("深度分析",systemImage:"calendar").tag(10)
+                Label("场景模式",systemImage:"square.grid.2x2").tag(9)
                 Label("合盖检查",systemImage:"checklist").tag(7)
                 Label("电池与提醒",systemImage:"battery.75percent").tag(3)
                 Label("自动化规则",systemImage:"switch.2").tag(2)
@@ -90,14 +92,14 @@ struct Dashboard:View {
                     Text("睡眠周报").tag(6)
                 }.labelsHidden().pickerStyle(.segmented).fixedSize()
             } else {
-                Text([8:"今日概览",2:"自动化规则",3:"电池与提醒",5:"快捷操作",7:"合盖检查"][m.page] ?? "眠迹")
+                Text([8:"今日概览",9:"场景模式",10:"深度分析",2:"自动化规则",3:"电池与提醒",5:"快捷操作",7:"合盖检查"][m.page] ?? "眠迹")
                     .font(.system(size:22,weight:.semibold))
                 if m.page==8 {
                     Text(stamp(Date(),"M月d日  EEEE")).font(.callout).foregroundStyle(quiet)
                 }
             }
             Spacer(minLength:0)
-            if analysis || m.page==8 {
+            if analysis || m.page==8 || m.page==10 {
                 if m.loading {ProgressView().controlSize(.small).accessibilityLabel("读取电源日志中")}
                 if m.page==8 {
                     Button {m.showGuide=true} label:{Image(systemName:"magnifyingglass").frame(width:17,height:22)}
@@ -116,23 +118,31 @@ struct Dashboard:View {
             VStack(spacing:0){
                 toolbar
                 if m.page != 8 { Rectangle().fill(ink.opacity(0.12)).frame(height:1).padding(.horizontal,30) }
-                if let e=m.error, analysis || m.page==8 {
+                if let e=m.error, analysis || m.page==8 || m.page==10 {
                     Text(e).foregroundStyle(caution).padding(.horizontal,30).padding(.vertical,6)
                 }
-                if m.page == 8 { Home(m:m,battery:m.battery) }
+                if Model.parallelPreview && [2,9].contains(m.page) {
+                    Label("主版本运行中，预览版暂停合盖控制。",systemImage:"info.circle").hint().padding(.top,9)
+                }
+                if m.page != 9 {SceneBanner(m:m).padding(.horizontal,30)}
+                if m.page == 10 {ReviewPage(m:m)}
+                else if m.page == 9 {ScenePage(m:m,q:m.quick)}
+                else if m.page == 8 { Home(m:m,battery:m.battery) }
                 else if m.page == 7 { CheckView(log:m.environment,q:m.quick) }
                 else if m.page == 5 {QuickView(q:m.quick){m.navigate(7)}}
                 else if m.page == 3 { BatteryView(b:m.battery) }
                 else if m.page == 2 {
                     HStack {Picker("规则类别",selection:$m.rulesTab){Text("应用防休眠").tag(0);Text("合盖蓝牙").tag(1);Text("合盖 Wi-Fi").tag(2);Text("编译防休眠").tag(3)}.pickerStyle(.segmented).labelsHidden().fixedSize();Spacer()}.padding(.horizontal,32).padding(.top,14)
+                    Group {
                     if m.rulesTab == 0 {AppAwakeView(rule:m.appAwake)}
                     else if m.rulesTab == 1 {RuleView(m:m)}
                     else if m.rulesTab == 2 {WifiRuleView(rule:m.wifi)}
                     else {BuildRuleView(rule:m.buildRule)}
+                    }.disabled(m.activeScene != nil)
                 }
                 else if m.page == 1 {History(m:m)}
                 else if m.page == 6 {TrendsView(m:m)}
-                else if let r=m.report, m.page == 4 {ActivityView(r:r).id(r.id)}
+                else if let r=m.report, m.page == 4 {ActivityView(r:r,search:m.activityFilter).id(r.id)}
                 else if let r=m.report {ScrollView{VStack(alignment:.leading,spacing:3){ReportView(m:m,r:r);SessionNotes(m:m,r:r)}.padding(.horizontal,32).padding(.vertical,16)}.id(r.id)}
                 else {Spacer(); Image(systemName:m.loading ? "moon.zzz":"moon").font(.largeTitle).foregroundStyle(accent).padding(9)
                     Text(m.loading ? "正在整理睡眠记录" : "暂无完整的合盖记录").font(.headline)
@@ -246,6 +256,7 @@ struct ReportView:View {
             Diagnosis(report:r,segment:segment,insights:x,baseline:baseline) {
                 scope = .peak
             }.padding(.bottom,6)
+            if scope == .whole {NextStep(m:m,report:r)}
         }.animation(reduce ? nil:.easeOut(duration:0.14),value:scope)
         .sheet(isPresented:$showActivity){
             VStack(spacing:0){

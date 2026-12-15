@@ -4,6 +4,26 @@ import LedgerCore
 
 final class Delegate:NSObject,NSApplicationDelegate {
     let model=Model()
+    private let controls=NSPopover()
+    private var shortcuts:NSMenu?
+    @objc func statusClick() {
+        guard let button=item.button else{return}
+        if NSApp.currentEvent?.type == .rightMouseUp || NSApp.currentEvent?.modifierFlags.contains(.control) == true {
+            controls.performClose(nil)
+            shortcuts?.popUp(positioning:nil,at:NSPoint(x:0,y:button.bounds.minY),in:button)
+            return
+        }
+        if controls.isShown {controls.performClose(nil);return}
+        model.expireScene()
+        controls.behavior = .transient
+        controls.contentViewController=NSHostingController(rootView:ControlCenter(m:model,battery:model.battery,q:model.quick,wifi:model.wifi){[weak self] page in
+            guard let self else{return}
+            self.controls.performClose(nil)
+            self.model.navigate(page)
+            self.show()
+        })
+        controls.show(relativeTo:button.bounds,of:button,preferredEdge:.minY)
+    }
     var window:NSWindow!, item:NSStatusItem!
     private var observers=[NSObjectProtocol]()
     private var pending:DispatchWorkItem?
@@ -13,7 +33,7 @@ final class Delegate:NSObject,NSApplicationDelegate {
         installMainMenu()
         let host=NSHostingView(rootView:Dashboard(m:model))
         window=NSWindow(contentRect:NSRect(x:0,y:0,width:950,height:676),styleMask:[.titled,.closable,.resizable,.miniaturizable],backing:.buffered,defer:false)
-        window.title="眠迹";window.contentView=host;window.minSize=NSSize(width:826,height:640)
+        window.title=Bundle.main.object(forInfoDictionaryKey:"CFBundleDisplayName") as? String ?? "眠迹";window.contentView=host;window.minSize=NSSize(width:826,height:640)
         window.isReleasedWhenClosed=false;window.center();window.setFrameAutosaveName("NightLedger.Main")
         item=NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
         item.button?.image=NSImage(systemSymbolName:"moon.zzz",accessibilityDescription:"眠迹");item.button?.toolTip="眠迹 · 睡眠报告"
@@ -28,7 +48,10 @@ final class Delegate:NSObject,NSApplicationDelegate {
         }
         for (title,action,key) in [("今日概览",#selector(showHome),""),("查看睡眠报告",#selector(showReport),""),("合盖检查…",#selector(showCheck),""),("查看合盖活动",#selector(showActivity),""),("睡眠周报",#selector(showWeek),""),("电池与提醒…",#selector(showBattery),""),("应用唤醒规则…",#selector(showAppRule),""),("蓝牙规则…",#selector(showRule),""),("快捷操作…",#selector(showQuick),""),("关闭显示器",#selector(displayOff),""),("限时保持唤醒",#selector(toggleAwake),""),("退出眠迹",#selector(quit),"q")]{
             if ["电池与提醒…","关闭显示器","退出眠迹"].contains(title) {menu.addItem(.separator())};let i=menu.addItem(withTitle:title,action:action,keyEquivalent:key);i.target=self
-        };item.menu=menu
+        };shortcuts=menu
+        item.button?.target=self
+        item.button?.action=#selector(statusClick)
+        item.button?.sendAction(on:[.leftMouseUp,.rightMouseUp])
         let awakeItem=menu.items.first(where:{$0.action == #selector(toggleAwake)})
         model.quick.menuChanged={ [weak self,weak awakeItem] in
             guard let q=self?.model.quick else{return}
@@ -90,6 +113,7 @@ final class Delegate:NSObject,NSApplicationDelegate {
             return event
         }
         model.start();show()
+        if CommandLine.arguments.contains("--control-center") {DispatchQueue.main.async { self.statusClick() }}
     }
     private func installMainMenu(){
         let bar=NSMenu()

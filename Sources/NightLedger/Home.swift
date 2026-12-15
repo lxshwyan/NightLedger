@@ -23,7 +23,7 @@ struct Home: View {
                 let night = Overview.isNight(r) && Calendar.current.isDateInToday(r.end)
                 let status = result(r,base)
                 HStack(alignment:.center,spacing:12) {
-                    Text(night ? "昨晚" : "上次合盖").font(.title3.weight(.medium))
+                    Text(night ? "昨晚" : stamp(r.end,"M/d")+" 开盖").font(.title3.weight(.medium))
                     Text("\(r.samples[0].level)% → \(r.samples.last!.level)%")
                         .font(.system(size:29,weight:.semibold,design:.rounded)).monospacedDigit()
                     Text(status).font(.system(size:13,weight:.semibold)).foregroundStyle(base?.elevated == true ? peach : frost)
@@ -65,11 +65,11 @@ struct Home: View {
 
     private func shortcuts(_ report:Report?) -> some View {
         HStack(spacing:5) {
-            if let report {
-                Shortcut(icon:"waveform.path.ecg",title:"后台活动",tint:accent,help:"查看合盖期间的应用和系统服务") {m.navigate(4,record:report.id)}
+            if report != nil {
+                Shortcut(icon:"chart.bar",title:"活动排行",tint:accent,help:"查看近 30 天反复出现的进程") {m.review(1)}
             }
             Shortcut(icon:"checklist",title:"合盖检查",tint:positive,help:"检查哪些应用要求 Mac 保持唤醒") {m.navigate(7)}
-            Shortcut(icon:"antenna.radiowaves.left.and.right",title:"合盖关蓝牙",tint:accent,help:"设置合盖关闭蓝牙或 Wi-Fi") {m.navigate(2,rule:1)}
+            Shortcut(icon:"square.grid.2x2",title:"场景模式",tint:accent,help:"临时切换合盖和防休眠规则") {m.navigate(9)}
             Shortcut(icon:"battery.75percent",title:"充电提醒",tint:positive,help:"查看电池容量、循环和充电提醒") {m.navigate(3)}
         }
     }
@@ -89,7 +89,7 @@ struct Home: View {
                     }.padding(.bottom,12)
                 }
                 hero(report,base)
-                if !explored && report != nil {
+                if !explored && report != nil && m.check == nil {
                     HStack {
                         Label("眠迹帮你查合盖掉电，跟踪后台唤醒。",systemImage:"moon.stars").font(.callout)
                         Spacer()
@@ -97,6 +97,8 @@ struct Home: View {
                         Button{explored=true}label:{Image(systemName:"xmark")}.buttonStyle(.plain).accessibilityLabel("关闭入门提示")
                     }.padding(.horizontal,4).padding(.top,10)
                 }
+                SaverNotice(m:m,q:m.quick)
+                if let report {NextStep(m:m,report:report)}
                 if let plan=m.check {CheckProgress(m:m,plan:plan)}
                 if let report, let radio=m.contexts[report.id]?.radio {
                     Button {m.navigate(2,rule:1)} label:{
@@ -124,7 +126,7 @@ struct Home: View {
                 }
                 Divider()
                 HStack {
-                    Text(explored ? "常用操作":"你想做什么？").font(.headline)
+                    Text("常用操作").font(.headline)
                     Spacer()
                     Button("全部功能"){m.showGuide=true}.buttonStyle(.link)
                 }.padding(.top,15).padding(.bottom,6)

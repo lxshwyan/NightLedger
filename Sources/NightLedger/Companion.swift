@@ -134,8 +134,11 @@ final class WifiRule: ObservableObject {
     }
 
     func configure(_ on: Bool) {
-        enabled = on
         prefs.set(on, forKey:"wifi.enabled")
+        applyScene(on)
+    }
+    func applyScene(_ on:Bool) {
+        enabled = on
         if !on { restore() }
         note(on ? "已开启，等待电池供电时合盖睡眠" : "已停用")
     }
@@ -188,8 +191,11 @@ final class BuildRule: ObservableObject {
     private var busy = false
 
     func configure(_ on: Bool) {
-        enabled = on
         UserDefaults.standard.set(on, forKey:"build.enabled")
+        applyScene(on)
+    }
+    func applyScene(_ on:Bool) {
+        enabled = on
         evaluate()
     }
     func power(_ external: Bool?) { self.external = external == true; evaluate() }

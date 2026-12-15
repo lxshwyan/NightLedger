@@ -1,11 +1,14 @@
 import Foundation
 import LedgerCore
 
-final class RuleHistory {
+import Combine
+
+final class RuleHistory:ObservableObject {
     static let shared=RuleHistory()
     private static let key="rules.recent"
-    private var trace=UserDefaults.standard.data(forKey:key).flatMap{try? JSONDecoder().decode(RuleTrace.self,from:$0)} ?? RuleTrace()
+    @Published private var trace=UserDefaults.standard.data(forKey:key).flatMap{try? JSONDecoder().decode(RuleTrace.self,from:$0)} ?? RuleTrace()
 
+    var events:[RuleEvent] {trace.events.filter{$0.time >= Date().timeIntervalSince1970-8*86400}}
     func record(_ radio:RuleEvent.Radio,_ result:RuleEvent.Result) {
         trace.record(radio,result)
         persist()

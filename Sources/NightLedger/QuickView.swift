@@ -12,7 +12,7 @@ struct QuickView:View{
                 Spacer()
                 if q.until == nil {
                     Picker("保持时长",selection:Binding(get:{q.duration},set:q.choose)){ForEach(AwakeDuration.choices,id:\.self){Text("\($0) 分钟").tag($0)}}.frame(width:86).labelsHidden()
-                    Button {q.start()} label:{Text("开始").foregroundStyle(midnight).fontWeight(.semibold).padding(.horizontal,15).frame(height:30)}.buttonStyle(SunButton()).accessibilityLabel("开始限时保持唤醒")
+                    Button {q.start()} label:{Text("开始").foregroundStyle(midnight).fontWeight(.semibold).padding(.horizontal,15).frame(height:30)}.buttonStyle(SunButton()).accessibilityLabel("开始限时保持唤醒").disabled(q.blockAwake)
                 }else{Button {q.stop();q.refreshList()} label:{Text("提前结束").foregroundStyle(midnight).padding(.horizontal,12).frame(height:30)}.buttonStyle(SunButton())}
             }.padding(.horizontal,19).padding(.vertical,19).foregroundStyle(.white).background(sky,in:RoundedRectangle(cornerRadius:13)).environment(\.colorScheme,.dark)
             row("powerplug","拔电后结束保持唤醒"){

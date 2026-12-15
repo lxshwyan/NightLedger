@@ -3,6 +3,8 @@ import IOKit
 import LedgerCore
 
 final class EnergyLog: ObservableObject {
+    private var trend=DischargeTrend()
+    var remaining:Int? {trend.minutes}
     private let prefs = UserDefaults.standard
     @Published private(set) var health = [HealthSample]()
     @Published private(set) var history = [ChargingRecord]()
@@ -35,11 +37,13 @@ final class EnergyLog: ObservableObject {
     }
 
     func update(_ reading: BatteryReading?) {
+        if let reading,!reading.external {trend.add(reading.percent,at:Date())}
+        else {trend.reset()}
         guard let reading, reading.external && reading.charging else {
             if let reading, reading.external, reading.full {
                 current?.update(date:Date(),level:reading.percent,watts:nil)
             }
-            finish()
+            finish(resetTrend:false)
             return
         }
         watts = Self.power()
@@ -50,7 +54,8 @@ final class EnergyLog: ObservableObject {
         }
     }
 
-    func finish() {
+    func finish(resetTrend:Bool=true) {
+        if resetTrend {trend.reset()}
         defer { current = nil; watts = nil }
         guard let record = current, record.end > record.start else { return }
         history = [record] + history.prefix(29)
@@ -58,6 +63,7 @@ final class EnergyLog: ObservableObject {
     }
 
     func clear() {
+        trend.reset()
         health = []
         history = []
         current = nil

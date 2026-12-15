@@ -8,7 +8,7 @@ func processTitle(_ name:String)->String {
     return title+"（"+name+"）"
 }
 
-private enum InstalledApps {
+enum InstalledApps {
     // Match an installed application's executable name, never a historical PID
     // against the live process list. Unknown helpers remain in the other group.
     static let names:[String:String] = {
@@ -32,7 +32,7 @@ struct ActivityView:View {
     var interval:Range<Date>?=nil
     @State private var expanded:String?
     @State private var limit=10
-    @State private var search=""
+    @State var search=""
     @State private var newOnly=false
     @State private var hovered:String?
     var body:some View{

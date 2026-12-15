@@ -34,6 +34,7 @@ final class AppAwake:ObservableObject {
     func shutdown(){started=false;observer=nil;focusObserver=nil;timer?.invalidate();timer=nil;release()}
     func power(_ value:Bool?){guard external != value else{return};external=value;evaluate()}
     func sleep(_ yes:Bool){sleeping=yes;evaluate()}
+    func applyScene(_ on:Bool){enabled=on && !apps.isEmpty;observe();evaluate()}
     func setEnabled(_ yes:Bool){
         guard !yes || !apps.isEmpty else{return}
         enabled=yes;defaults.set(yes,forKey:"appAwake.enabled")

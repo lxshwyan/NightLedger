@@ -4,12 +4,13 @@ import LedgerCore
 struct EnergyView: View {
     @ObservedObject var energy: EnergyLog
     let charging: Bool
+    @State private var period=30
     @State private var cycles = false
     @State private var clearing = false
     @State private var limit = 5
 
     private var points: [(Date,Int)] {
-        let cutoff = Calendar.current.date(byAdding:.day,value:-29,to:Calendar.current.startOfDay(for:Date()))!
+        let cutoff = Calendar.current.date(byAdding:.day,value:1-period,to:Calendar.current.startOfDay(for:Date()))!
         return energy.health.compactMap { point in
             guard point.date >= cutoff, let number = cycles ? point.cycles : point.capacity else { return nil }
             return (point.date,number)
@@ -25,6 +26,9 @@ struct EnergyView: View {
                 } else {
                     VStack(alignment:.leading,spacing:12) {
                         Text("最近充电").font(.headline)
+                        let history=energy.history
+                        let means=history.reduce((0,0)){($0.0+$1.initial,$0.1+$1.final)}
+                        Text("近 \(history.count) 次 · 平均从 \(means.0/history.count)% 充至 \(means.1/history.count)%").hint()
                         ForEach(energy.history.prefix(limit),id:\.start) { item in
                             Divider()
                             chargeRow(item,live:false)
@@ -39,7 +43,7 @@ struct EnergyView: View {
                 let list = points
                 VStack(alignment:.leading,spacing:14) {
                     HStack {
-                        Text("近 30 天").font(.headline)
+                        Picker("时间范围",selection:$period){ForEach([30,90,365],id:\.self){d in Text("近 \(d) 天").tag(d)}}.labelsHidden().frame(width:112)
                         Spacer()
                         Picker("电池指标",selection:$cycles) {
                             Text("最大容量").tag(false)

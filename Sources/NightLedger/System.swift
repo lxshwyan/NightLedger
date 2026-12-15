@@ -11,7 +11,7 @@ enum PowerLog {
         power.executableURL = URL(fileURLWithPath:"/usr/bin/pmset"); power.arguments = ["-g","log"]
         filter.executableURL = URL(fileURLWithPath:"/usr/bin/awk")
         filter.arguments = ["""
-        $4 == "Sleep" && /Clamshell Sleep/ { active=($0 ~ /Using Batt/) }
+        $4 == "Sleep" && /Clamshell Sleep/ { active=(tolower($0) ~ /using batt/) }
         active && $4 == "Assertions" && $5 == "PID" { sub(/ "[^"]*.*/, ""); print; next }
         $4 == "Sleep" || ($4 == "Wake" && $5 != "Requests") || $4 == "DarkWake" || $4 == "Start" {
             print; if ($4 == "Start" || $4 == "Wake") active=0
@@ -62,6 +62,14 @@ final class Radio {
 }
 
 final class Model: ObservableObject {
+    @Published var activeScene: ActiveScene?
+    @Published var sceneError:String?
+    @Published var sceneChoice:SceneKind = .sleep
+    @Published var reviewTab=0
+    @Published var nightIndex=NightIndex([])
+    @Published var missedSignals=UserDefaults.standard.array(forKey:"review.missed") as? [Date] ?? []
+    var sceneTimer:Timer?
+    var activityFilter=""
     let battery = BatteryMonitor()
     let wifi = WifiRule()
     let buildRule = BuildRule()
@@ -98,6 +106,7 @@ final class Model: ObservableObject {
     }
 
     func navigate(_ destination:Int, rule:Int? = nil, record:Date? = nil) {
+        activityFilter=""
         historyReturn = false
         trendReturn = false
         if let rule { rulesTab = rule }
@@ -118,16 +127,22 @@ final class Model: ObservableObject {
     private let observer=RadioObserver()
     private var cycle=LidRadioSession()
     private var lastOpenRadio:Bool?
+    private var capturedSleep=false
     private var lidScreenSample:(at:Date,on:Bool?)?
     private let radio = Radio()
+    var radioReadable:Bool {radio.available && radio.on != nil}
     private let prefs = UserDefaults.standard
     @Published private(set) var contexts = [Date:RecordContext]()
     @Published var archiveMessage:String?
     private let storage=DispatchQueue(label:"app.nightledger.archive",qos:.utility)
-    private let archive=SleepArchive(root:FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("app.nightledger.desktop/History"))
+    static var parallelPreview:Bool {
+        folder=="app.nightledger.preview3" && !NSRunningApplication.runningApplications(withBundleIdentifier:"app.nightledger.desktop").isEmpty
+    }
+    private static let folder=Bundle.main.bundleIdentifier ?? "app.nightledger.desktop"
+    private let archive=SleepArchive(root:FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent(Model.folder+"/History"))
     private var opened=false // storage queue only
     private let cache = FileManager.default.urls(for:.cachesDirectory,in:.userDomainMask)[0]
-        .appendingPathComponent("app.nightledger.desktop/reports-v1.json")
+        .appendingPathComponent(Model.folder+"/reports-v1.json")
     var available: Bool {radio.available}
     var report: Report? {
         if let selected, let match = reports.first(where:{$0.id == selected}) { return match }
@@ -155,8 +170,12 @@ final class Model: ObservableObject {
         observingRadio=observer.observing
     }
     func configure(_ yes:Bool) {
+        guard activeScene==nil else{return}
         if yes && (!radio.available || radio.on == nil) {note("无法读取蓝牙状态，规则未启用");return}
-        enabled=yes;prefs.set(yes,forKey:"rule");observeRadio(request:yes)
+        prefs.set(yes,forKey:"rule");applyRadio(yes,request:yes)
+    }
+    func applyRadio(_ yes:Bool,request:Bool) {
+        enabled=yes;observeRadio(request:request)
         if !yes {cycle.end();lidScreenSample=nil;restore()}
         note(yes ? "规则已开启，等待下一次合盖睡眠":"规则已关闭")
     }
@@ -171,11 +190,14 @@ final class Model: ObservableObject {
         note("合盖后屏幕熄灭，蓝牙读数为"+state+"；等系统睡眠通知后再执行")
     }
     func sleep() {
+        expireScene()
         observation.sleep()
         if Hardware.closed == true {unconfirmedSleep=nil}
         battery.energy.finish()
         buildRule.sleep(true)
-        if Hardware.closed == true && Hardware.battery {
+        if Self.parallelPreview {return}
+        if Hardware.closed == true && Hardware.battery && !capturedSleep {
+            capturedSleep=true
             if !enabled {RuleHistory.shared.record(.bluetooth,.disabled)}
             if !wifi.enabled {RuleHistory.shared.record(.wifi,.disabled)}
             environment.capture()
@@ -200,6 +222,7 @@ final class Model: ObservableObject {
         let step=cycle.resumed(current:controlState);runRadio(step)
     }
     func wake(){
+        expireScene()
         if Hardware.closed == true {closedWake()}else{restore()}
     }
     private func runRadio(_ step:LidRadioSession.Step){
@@ -229,8 +252,10 @@ final class Model: ObservableObject {
         guard Hardware.closed == false else{return}
         if let missed=observation.opened(Date()) {
             unconfirmedSleep=missed
+            saveMisses([missed]+missedSignals)
             refresh()
         }
+        capturedSleep=false
         wifi.restore()
         buildRule.sleep(false)
         environment.opened()
@@ -266,6 +291,10 @@ final class Model: ObservableObject {
         }
         if let date=unconfirmedSleep, reports.contains(where:{abs($0.start.timeIntervalSince(date))<120}) {
             unconfirmedSleep=nil
+        }
+        if index != nil {
+            nightIndex=NightIndex(reports)
+            saveMisses(missedSignals.filter{d in !reports.contains{abs($0.start.timeIntervalSince(d))<120}})
         }
         contexts=snapshot.contexts
         if index != nil {latestSleepChanged?(reports.first)}

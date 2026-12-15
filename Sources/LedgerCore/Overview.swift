@@ -38,7 +38,7 @@ public enum Overview {
 
 public struct NightCheck: Codable, Equatable {
     public enum Step: String, Codable, CaseIterable {
-        case remote, bluetooth, peripherals
+        case remote, bluetooth, peripherals, wifi
     }
     public let step: Step
     public let reference: Date

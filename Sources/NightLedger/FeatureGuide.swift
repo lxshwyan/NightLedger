@@ -13,6 +13,10 @@ struct FeatureGuide:View {
         }
     }
     private let items:[Item] = [
+        Item(9,"square.grid.2x2","选择场景模式","睡眠、通勤、办公、远程、省电和自定义，到期恢复。"),
+        Item(10,"calendar","查看 30 天耗电日历","按日期寻找掉电偏快的夜晚。",0),
+        Item(10,"chart.bar","查找反复出现的应用","查看异常夜晚的进程活动排行和档案。",1),
+        Item(10,"switch.2","查看规则报告与导出诊断","查看蓝牙、Wi-Fi 执行结果，保存脱敏汇总。",2),
         Item(8,"sunrise","判断合盖耗电是否偏快","有可比夜间记录后，在今日概览开始排查，自动对比两晚。"),
         Item(0,"moon.zzz","查看睡眠报告","定位掉电高峰，查看电量曲线、后台唤醒和蓝牙执行记录。"),
         Item(4,"list.bullet.rectangle","查找合盖期间的进程","按名称搜索电源请求。记录次数无法直接换算为耗电量。"),
@@ -40,7 +44,7 @@ struct FeatureGuide:View {
                 .onSubmit {
                     if let first=results.first, !term.isEmpty {
                         dismiss()
-                        m.navigate(first.page,rule:first.tab)
+                        if first.page==10 {m.review(first.tab ?? 0)} else {m.navigate(first.page,rule:first.tab)}
                     }
                 }
             ScrollView {
@@ -52,7 +56,7 @@ struct FeatureGuide:View {
                     ForEach(results) { item in
                         HomeLink(icon:item.icon,title:item.title,detail:item.text,color:accent) {
                             dismiss()
-                            m.navigate(item.page,rule:item.tab)
+                            if item.page==10 {m.review(item.tab ?? 0)} else {m.navigate(item.page,rule:item.tab)}
                         }
                         Divider()
                     }
