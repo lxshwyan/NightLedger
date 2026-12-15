@@ -18,8 +18,16 @@ final class Delegate:NSObject,NSApplicationDelegate {
         item=NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
         item.button?.image=NSImage(systemSymbolName:"moon.zzz",accessibilityDescription:"眠迹");item.button?.toolTip="眠迹 · 睡眠报告"
         let menu=NSMenu()
-        for (title,action,key) in [("查看睡眠报告",#selector(showReport),""),("查看合盖活动",#selector(showActivity),""),("电池与提醒…",#selector(showBattery),""),("应用唤醒规则…",#selector(showAppRule),""),("蓝牙规则…",#selector(showRule),""),("快捷操作…",#selector(showQuick),""),("关闭显示器",#selector(displayOff),""),("限时保持唤醒",#selector(toggleAwake),""),("退出眠迹",#selector(quit),"q")]{
-            if key=="q" {menu.addItem(.separator())};let i=menu.addItem(withTitle:title,action:action,keyEquivalent:key);i.target=self
+        let summary=NSMenuItem(title:"正在读取合盖记录…",action:#selector(showLatest),keyEquivalent:"")
+        summary.target=self;menu.addItem(summary);menu.addItem(.separator())
+        model.latestSleepChanged={ [weak summary] r in
+            guard let r else{summary?.title="暂无完整合盖记录";summary?.toolTip=nil;return}
+            let delta=r.sawCharger ? "中途接电":r.loss==0 ? "电量持平":(r.loss>0 ? "掉电 ":"回升 ")+"\(abs(r.loss)) 个百分点"
+            summary?.title="上次合盖 · "+delta+" · 唤醒 \(r.wakes.count) 次"
+            summary?.toolTip=stamp(r.start,"M/d HH:mm")+" – "+stamp(r.end,"M/d HH:mm")+"，点按查看报告"
+        }
+        for (title,action,key) in [("今日概览",#selector(showHome),""),("查看睡眠报告",#selector(showReport),""),("合盖检查…",#selector(showCheck),""),("查看合盖活动",#selector(showActivity),""),("睡眠周报",#selector(showWeek),""),("电池与提醒…",#selector(showBattery),""),("应用唤醒规则…",#selector(showAppRule),""),("蓝牙规则…",#selector(showRule),""),("快捷操作…",#selector(showQuick),""),("关闭显示器",#selector(displayOff),""),("限时保持唤醒",#selector(toggleAwake),""),("退出眠迹",#selector(quit),"q")]{
+            if ["电池与提醒…","关闭显示器","退出眠迹"].contains(title) {menu.addItem(.separator())};let i=menu.addItem(withTitle:title,action:action,keyEquivalent:key);i.target=self
         };item.menu=menu
         let awakeItem=menu.items.first(where:{$0.action == #selector(toggleAwake)})
         model.quick.menuChanged={ [weak self,weak awakeItem] in
@@ -34,13 +42,14 @@ final class Delegate:NSObject,NSApplicationDelegate {
         }
         model.appAwake.start()
         let center=NSWorkspace.shared.notificationCenter
+        observers.append(center.addObserver(forName:NSWorkspace.screensDidSleepNotification,object:nil,queue:.main){[weak self] _ in self?.model.screenSlept()})
         observers.append(center.addObserver(forName:NSWorkspace.willSleepNotification,object:nil,queue:.main){[weak self] _ in self?.slept=true; self?.model.appAwake.sleep(true); self?.model.quick.stop(); self?.model.sleep()})
         for name in [NSWorkspace.didWakeNotification,NSWorkspace.screensDidWakeNotification,NSWorkspace.sessionDidBecomeActiveNotification] {
             observers.append(center.addObserver(forName:name,object:nil,queue:.main){[weak self] _ in
-                guard let self else{return}; if Hardware.closed != true { self.model.appAwake.sleep(false) }; self.model.restore()
+                guard let self else{return}; if Hardware.closed != true { self.model.appAwake.sleep(false) }; self.model.wake()
                 self.pending?.cancel()
                 let work=DispatchWorkItem{[weak self] in
-                    guard let self, Hardware.closed == false else {return}; self.model.restore(); if self.slept {self.slept=false; self.model.refresh()}
+                    guard let self, Hardware.closed == false else {return}; self.model.restore(); self.model.battery.update(); if self.slept {self.slept=false; self.model.refresh(wake:Date())}
                 }
                 self.pending=work;DispatchQueue.main.asyncAfter(deadline:.now()+5,execute:work)
             })
@@ -49,6 +58,7 @@ final class Delegate:NSObject,NSApplicationDelegate {
             guard let self else{return};let b=self.model.battery
             self.model.quick.powerChanged(b.reading?.external)
             self.model.appAwake.power(b.reading?.external)
+            self.model.buildRule.power(b.reading?.external)
             let pct=b.reading.map{"\($0.percent)%"} ?? ""
             self.item.length = b.showPercent && !pct.isEmpty ? NSStatusItem.variableLength:NSStatusItem.squareLength
             self.item.button?.title = b.showPercent && !pct.isEmpty ? " "+pct : ""
@@ -89,6 +99,7 @@ final class Delegate:NSObject,NSApplicationDelegate {
         }
         let appMenu=submenu("眠迹")
         appMenu.addItem(withTitle:"关于眠迹",action:#selector(NSApplication.orderFrontStandardAboutPanel(_:)),keyEquivalent:"")
+        appMenu.addItem(withTitle:"检查更新…",action:#selector(showUpdates),keyEquivalent:"").target=self
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle:"隐藏眠迹",action:#selector(NSApplication.hide(_:)),keyEquivalent:"h")
         appMenu.addItem(withTitle:"退出眠迹",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
@@ -96,6 +107,15 @@ final class Delegate:NSObject,NSApplicationDelegate {
         for (title,action,key) in [("撤销","undo:","z"),("剪切","cut:","x"),("复制","copy:","c"),("粘贴","paste:","v"),("全选","selectAll:","a")]{
             edit.addItem(withTitle:title,action:Selector(action),keyEquivalent:key)
         }
+        let view=submenu("显示")
+        for (title,action,key) in [("今日概览",#selector(showHome),"1"),("睡眠分析",#selector(showReport),"2"),("合盖检查",#selector(showCheck),"3"),("电池与提醒",#selector(showBattery),"4"),("自动化规则",#selector(showAppRule),"5"),("快捷操作",#selector(showQuick),"6"),("功能指南",#selector(showGuide),"/")] {
+            view.addItem(withTitle:title,action:action,keyEquivalent:key).target=self
+        }
+        view.addItem(.separator())
+        let toggle=view.addItem(withTitle:"切换侧边栏",action:#selector(toggleSidebar),keyEquivalent:"s")
+        toggle.target=self; toggle.keyEquivalentModifierMask=[.control,.command]
+        view.addItem(withTitle:"刷新睡眠记录",action:#selector(reloadSleep),keyEquivalent:"r").target=self
+        view.addItem(withTitle:"睡眠周报",action:#selector(showWeek),keyEquivalent:"7").target=self
         let windows=submenu("窗口")
         let open=windows.addItem(withTitle:"显示主窗口",action:#selector(openMainWindow),keyEquivalent:"");open.target=self
         windows.addItem(withTitle:"最小化",action:#selector(NSWindow.performMiniaturize(_:)),keyEquivalent:"m")
@@ -107,16 +127,24 @@ final class Delegate:NSObject,NSApplicationDelegate {
         if window.isMiniaturized {window.deminiaturize(nil)}
         NSApp.activate();window.makeKeyAndOrderFront(nil)
     }
-    @objc func showReport(){model.historyReturn=false;model.page=0;model.selected=nil;show()}
+    @objc func toggleSidebar(){model.sidebarHidden.toggle()}
+    @objc func reloadSleep(){model.refresh()}
+    @objc func showUpdates(){show();model.showUpdates=true}
+    @objc func showHome(){model.navigate(8);show()}
+    @objc func showWeek(){model.navigate(6);show()}
+    @objc func showGuide(){show();model.showGuide=true}
+    @objc func showLatest(){model.trendReturn=false;model.historyReturn=false;model.page=0;model.selected=model.reports.first?.id;show()}
+    @objc func showReport(){model.trendReturn=false;model.historyReturn=false;model.page=0;model.selected=nil;show()}
     @objc func showRule(){model.rulesTab=1;model.page=2;show()}
     @objc func showAppRule(){model.rulesTab=0;model.page=2;show()}
+    @objc func showCheck(){model.page=7;show()}
     @objc func showBattery(){model.page=3;show()}
-    @objc func showActivity(){model.historyReturn=false;model.page=4;model.selected=nil;show()}
+    @objc func showActivity(){model.trendReturn=false;model.historyReturn=false;model.page=4;model.selected=nil;show()}
     @objc func showQuick(){model.page=5;show()}
     @objc func displayOff(){model.quick.sleepDisplay()}
     @objc func toggleAwake(){if model.quick.until != nil {model.quick.stop();model.quick.refreshList()}else{model.quick.start()};if model.quick.issue != nil{showQuick()}}
     @objc func quit(){NSApp.terminate(nil)}
-    func applicationWillTerminate(_ n:Notification){if let historyCommands {NSEvent.removeMonitor(historyCommands)};pending?.cancel();model.appAwake.shutdown();model.quick.stop();model.battery.stop();model.restore();model.finishWrites();for o in observers{NSWorkspace.shared.notificationCenter.removeObserver(o)}}
+    func applicationWillTerminate(_ n:Notification){if let historyCommands {NSEvent.removeMonitor(historyCommands)};pending?.cancel();model.appAwake.shutdown();model.quick.stop();model.battery.stop();model.restore();model.buildRule.sleep(true);model.finishWrites();for o in observers{NSWorkspace.shared.notificationCenter.removeObserver(o)}}
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool{show();return true}
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool{false}
 }

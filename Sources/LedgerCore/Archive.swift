@@ -11,6 +11,7 @@ public struct NightNote: Codable, Equatable {
 public struct RadioReceipt: Codable, Equatable {
     public let off: Date
     public var restored: Date?
+    public var alreadyOn: Bool?
     public init(off: Date) { self.off = off }
 }
 public struct RecordContext: Codable, Equatable {
@@ -91,10 +92,10 @@ public final class SleepArchive {
         guard !next.radio.contains(where:{$0.off==date}) else{return}
         next.radio.append(.init(off:date));try commit(next)
     }
-    public func recordRestore(_ date:Date,off:Date)throws {
+    public func recordRestore(_ date:Date,off:Date,alreadyOn:Bool=false)throws {
         try check();var next=index
         guard let i=next.radio.firstIndex(where:{$0.off==off}),date>=off else{return}
-        next.radio[i].restored=date;try commit(next)
+        next.radio[i].restored=date;next.radio[i].alreadyOn=alreadyOn;try commit(next)
     }
     // Match only a unique nearby lid transition. A missing event never means "on".
     private func matches()->[Date:RadioReceipt]{

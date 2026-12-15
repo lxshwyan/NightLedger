@@ -36,7 +36,7 @@ struct ComparisonView:View{
             VStack(alignment:.leading,spacing:7){
                 Label("每小时掉电对比",systemImage:"battery.50percent").font(.caption.weight(.medium)).foregroundStyle(frost)
                 Text(finding).font(.system(size:18,weight:.semibold)).foregroundStyle(.white).fixedSize(horizontal:false,vertical:true)
-            }.padding(16).frame(maxWidth:.infinity,alignment:.leading).background(ink,in:RoundedRectangle(cornerRadius:12))
+            }.padding(16).frame(maxWidth:.infinity,alignment:.leading).background(sky,in:RoundedRectangle(cornerRadius:12))
             ScrollView{Grid(alignment:.leading,horizontalSpacing:18,verticalSpacing:0){
                 GridRow{Text("对比项目").font(.caption).foregroundStyle(quiet);heading("较早记录",pair.earlier);heading("较晚记录",pair.later)}
                 Divider()
@@ -51,7 +51,7 @@ struct ComparisonView:View{
                 metric("已确认动作",actions(pair.earlier),actions(pair.later))
             }.padding(.top,6).padding(.trailing,5)}.frame(height:320)
             Text("平均值按各自的睡眠时长折算。单次对比无法确定蓝牙或某个应用造成了差异。").font(.caption).foregroundStyle(quiet).padding(.top,12)
-        }.padding(23).frame(width:555).background(paper).foregroundStyle(ink).environment(\.colorScheme,.light).tint(accent)
+        }.padding(23).frame(width:555).background(paper).foregroundStyle(ink).tint(accent)
     }
     private func tags(_ r:Report)->String{let labels=contexts[r.id]?.tags ?? [];return labels.isEmpty ? "未标记":labels.joined(separator:"\n")}
     private func note(_ r:Report)->String{let text=contexts[r.id]?.note.text ?? "";return text.isEmpty ? "未填写":text}

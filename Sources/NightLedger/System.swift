@@ -51,17 +51,21 @@ final class Radio {
     }
     var available: Bool { return get != nil && setPower != nil }
     var on: Bool? { guard let n = get?(), n == 0 || n == 1 else { return nil }; return n == 1 }
-    func change(_ new: Bool) -> Bool {
-        guard available, let initial = on else {return false}
-        if initial == new {return true}
+    enum Change {case changed, already, failed}
+    func change(_ new: Bool) -> Change {
+        guard available, let initial = on else {return .failed}
+        if initial == new {return .already}
         setPower?(new ? 1 : 0)
-        for _ in 0..<12 { if on == new {return true}; Thread.sleep(forTimeInterval:0.06) }
-        return on == new
+        for _ in 0..<12 { if on == new {return .changed}; Thread.sleep(forTimeInterval:0.06) }
+        return on == new ? .changed:.failed
     }
 }
 
 final class Model: ObservableObject {
     let battery = BatteryMonitor()
+    let wifi = WifiRule()
+    let buildRule = BuildRule()
+    let environment = EnvironmentLog()
     let quick = QuickActions()
     let appAwake = AppAwake()
     @Published var rulesTab=0
@@ -71,15 +75,50 @@ final class Model: ObservableObject {
     @Published var historyDay:Date?
     @Published var historyPage=0
     @Published var historyReturn=false
+    @Published var trendReturn=false
+    @Published var weekOffset=0
+    @Published var weekWakes=false
+    @Published var editingReport:Date?
     @Published var selected: Date?
-    func openHistoryReport(_ r:Report){selected=r.id;historyReturn=true;page=0}
+    func openHistoryReport(_ r:Report){selected=r.id;trendReturn=false;historyReturn=true;page=0}
     func resetHistoryFilter(){historyKind = .all;historyDay=nil;historyPage=0}
-    @Published var page = 0
+    @Published var sidebarHidden=UserDefaults.standard.bool(forKey:"ui.hideSidebar") {
+        didSet {prefs.set(sidebarHidden,forKey:"ui.hideSidebar")}
+    }
+    @Published var page = 8
+    @Published var showGuide = false
+    @Published var showUpdates = false
+    @Published var check: NightCheck? = UserDefaults.standard.data(forKey:"night.check").flatMap {
+        try? JSONDecoder().decode(NightCheck.self, from:$0)
+    } {
+        didSet {
+            if let check, let data = try? JSONEncoder().encode(check) { prefs.set(data,forKey:"night.check") }
+            else { prefs.removeObject(forKey:"night.check") }
+        }
+    }
+
+    func navigate(_ destination:Int, rule:Int? = nil, record:Date? = nil) {
+        historyReturn = false
+        trendReturn = false
+        if let rule { rulesTab = rule }
+        if destination == 0 || destination == 4 { selected = record }
+        if destination == 6 { weekOffset = 0 }
+        page = destination
+    }
+
+    var featured: Report? { Overview.featured(reports,now:Date()) }
+
     @Published var loading = false
     @Published var error: String?
     @Published var updated: Date?
     @Published var enabled = UserDefaults.standard.bool(forKey:"rule")
     @Published var activity = UserDefaults.standard.string(forKey:"radioEvent") ?? "尚无执行记录"
+    @Published private(set) var radioHistory=UserDefaults.standard.stringArray(forKey:"radioHistory") ?? []
+    @Published private(set) var observingRadio=false
+    private let observer=RadioObserver()
+    private var cycle=LidRadioSession()
+    private var lastOpenRadio:Bool?
+    private var lidScreenSample:(at:Date,on:Bool?)?
     private let radio = Radio()
     private let prefs = UserDefaults.standard
     @Published private(set) var contexts = [Date:RecordContext]()
@@ -92,47 +131,144 @@ final class Model: ObservableObject {
     var available: Bool {radio.available}
     var report: Report? {
         if let selected, let match = reports.first(where:{$0.id == selected}) { return match }
-        let cal=Calendar.current
-        let since=cal.date(byAdding:.day,value:-1,to:cal.startOfDay(for:Date())) ?? Date()
-        return reports.first(where:{ r in
-            let hour=cal.component(.hour,from:r.start)
-            return r.end >= since && r.duration >= 7200 &&
-                (!cal.isDate(r.start,inSameDayAs:r.end) || hour < 6)
-        }) ?? reports.first
+        return featured
     }
     func note(_ msg:String) {
-        activity = Date().formatted(date:.numeric,time:.shortened) + "  ·  " + msg
+        activity=stamp(Date(),"yyyy/MM/dd HH:mm:ss")+"  ·  "+msg
         prefs.set(activity,forKey:"radioEvent")
+        radioHistory=Array(([activity]+radioHistory).prefix(80))
+        prefs.set(radioHistory,forKey:"radioHistory")
+    }
+    private func observeRadio(request:Bool=false){
+        observer.updated={ [weak self] on in
+            guard let self else{return}
+            self.observingRadio=self.observer.observing
+            if Hardware.closed == false {self.lastOpenRadio=on}
+            else if Hardware.closed == true && self.cycle.active && self.enabled && on == true {
+                self.closedWake(adapterOn:true)
+            }
+        }
+        if enabled {
+            if Hardware.closed == false{lastOpenRadio=radio.on}
+            observer.start(request:request)
+        }else{observer.stop();lastOpenRadio=nil}
+        observingRadio=observer.observing
     }
     func configure(_ yes:Bool) {
-        if yes && (!radio.available || radio.on == nil) {note("无法读取蓝牙状态，规则未启用"); return}
-        enabled = yes; prefs.set(yes,forKey:"rule")
-        if !yes { restore() }
+        if yes && (!radio.available || radio.on == nil) {note("无法读取蓝牙状态，规则未启用");return}
+        enabled=yes;prefs.set(yes,forKey:"rule");observeRadio(request:yes)
+        if !yes {cycle.end();lidScreenSample=nil;restore()}
+        note(yes ? "规则已开启，等待下一次合盖睡眠":"规则已关闭")
+    }
+    private var observation=LidObservation()
+    @Published var unconfirmedSleep: Date?
+    func screenSlept(){
+        if Hardware.closed == true && Hardware.battery { observation.screenOff(Date()) }
+        guard enabled,!cycle.active,Hardware.closed == true,Hardware.battery,lidScreenSample == nil else{return}
+        let value=radio.on
+        lidScreenSample=(Date(),value)
+        let state=value.map{$0 ? "开启":"关闭"} ?? "未知"
+        note("合盖后屏幕熄灭，蓝牙读数为"+state+"；等系统睡眠通知后再执行")
     }
     func sleep() {
-        guard enabled, Hardware.battery, Hardware.closed == true else {return}
-        guard let state = radio.on else {note("未能读取蓝牙状态");return}
-        guard RadioPolicy.shouldDisable(enabled:enabled,battery:true,lidClosed:true,radioOn:state,owesRestore:prefs.bool(forKey:"restore")) else {return}
-        if radio.change(false) {let when=Date(); prefs.set(true,forKey:"restore");prefs.set(when,forKey:"radioOffAt")
-            mutate({try self.archive.recordOff(when)});note("合盖睡眠时已关闭蓝牙")}
-        else {note("未能确认蓝牙已关闭")}
+        observation.sleep()
+        if Hardware.closed == true {unconfirmedSleep=nil}
+        battery.energy.finish()
+        buildRule.sleep(true)
+        if Hardware.closed == true && Hardware.battery {
+            if !enabled {RuleHistory.shared.record(.bluetooth,.disabled)}
+            if !wifi.enabled {RuleHistory.shared.record(.wifi,.disabled)}
+            environment.capture()
+            wifi.sleep()
+        }
+        guard enabled else{return}
+        guard Hardware.battery else{note("跳过本次睡眠：未确认电池供电");return}
+        guard let closed=Hardware.closed else{note("跳过本次睡眠：无法读取盖子状态");return}
+        guard closed else{note("跳过本次睡眠：盖子仍开着");return}
+        // Never arm just because the display slept: external-display use may continue.
+        let before:Bool?
+        if let sample=lidScreenSample,Date().timeIntervalSince(sample.at)<30,let value=sample.on{before=value}else{before=lastOpenRadio}
+        let step=cycle.begin(current:radio.on,lastOpen:before,owed:prefs.bool(forKey:"restore"))
+        runRadio(step)
+    }
+    func closedWake(adapterOn:Bool=false){
+        guard enabled,cycle.active,Hardware.closed == true,Hardware.battery else{return}
+        let controlState=radio.on
+        if adapterOn,controlState != true,cycle.firstDisagreement(){
+            note("合盖期间系统上报蓝牙开启，但控制接口未确认开启；未补关")
+        }
+        let step=cycle.resumed(current:controlState);runRadio(step)
+    }
+    func wake(){
+        if Hardware.closed == true {closedWake()}else{restore()}
+    }
+    private func runRadio(_ step:LidRadioSession.Step){
+        switch step{
+        case .none:return
+        case .alreadyOff:RuleHistory.shared.record(.bluetooth,.skipped);note("合盖时读到蓝牙已关闭，没有发出关闭指令");return
+        case .unknown:RuleHistory.shared.record(.bluetooth,.unknown);note("合盖时无法读取蓝牙，没有发出关闭指令");return
+        case .observeOnly:note("合盖期间读到蓝牙开启；睡前状态未确认为开启，未改动");return
+        case .stillOn:RuleHistory.shared.record(.bluetooth,.stillOn);note("合盖期间仍读到蓝牙开启，本轮不再重试");return
+        case .close,.retry:break
+        }
+        let retry=step == .retry
+        let prior=prefs.bool(forKey:"restore")
+        switch radio.change(false){
+        case .already:RuleHistory.shared.record(.bluetooth,.skipped);note("发送指令前蓝牙已变为关闭，本次未操作")
+        case .failed:RuleHistory.shared.record(.bluetooth,.closeFailed);note(retry ? "合盖期间读到蓝牙开启；补关未确认":"已尝试在合盖时关闭蓝牙，未能确认结果")
+        case .changed:
+            RuleHistory.shared.record(.bluetooth,retry ? .retryClosed:.closed)
+            if !prior{
+                let when=Date();prefs.set(true,forKey:"restore");prefs.set(when,forKey:"radioOffAt")
+                mutate({try self.archive.recordOff(when)})
+            }
+            note(retry ? "合盖期间读到蓝牙开启，已补关并确认":"合盖时已发送关闭指令，并确认蓝牙关闭")
+        }
     }
     func restore() {
-        guard RadioPolicy.shouldRestore(owesRestore:prefs.bool(forKey:"restore"),lidOpen:Hardware.closed == false) else { return }
-        if radio.on == true {prefs.removeObject(forKey:"restore");prefs.removeObject(forKey:"radioOffAt");note("开盖时蓝牙已经开启");return}
-        if radio.change(true) {
+        guard Hardware.closed == false else{return}
+        if let missed=observation.opened(Date()) {
+            unconfirmedSleep=missed
+            refresh()
+        }
+        wifi.restore()
+        buildRule.sleep(false)
+        environment.opened()
+        if lidScreenSample != nil && !cycle.active && enabled {note("已开盖；仅记录到屏幕熄灭，未进入合盖蓝牙执行流程")}
+        lidScreenSample=nil;cycle.end()
+        defer{if enabled {lastOpenRadio=radio.on}}
+        guard prefs.bool(forKey:"restore") else{return}
+        switch radio.change(true){
+        case .already:
+            RuleHistory.shared.record(.bluetooth,.alreadyOn)
+            if let off=prefs.object(forKey:"radioOffAt") as? Date {
+                let when=Date()
+                mutate({try self.archive.recordRestore(when,off:off,alreadyOn:true)})
+            }
+            prefs.removeObject(forKey:"restore");prefs.removeObject(forKey:"radioOffAt");note("开盖时蓝牙已经开启，未执行恢复")
+        case .changed:
+            RuleHistory.shared.record(.bluetooth,.restored)
             let when=Date()
             if let off=prefs.object(forKey:"radioOffAt") as? Date {mutate({try self.archive.recordRestore(when,off:off)})}
             prefs.removeObject(forKey:"restore");prefs.removeObject(forKey:"radioOffAt");note("已恢复睡前的蓝牙状态")
+        case .failed:RuleHistory.shared.record(.bluetooth,.restoreFailed);note("未能确认蓝牙恢复，可在控制中心检查")
         }
-        else {note("未能恢复蓝牙，可在控制中心手动打开")}
     }
     private func ensureOpen()throws {
         if !opened {try archive.open(legacy:cache);opened=true}
     }
+    var latestSleepChanged:((Report?)->Void)?
+    private var queuedWake:Date?
     private func publish(_ snapshot:ArchiveSnapshot,index:HistoryCatalog?=nil){
         if let index {catalog=index;reports=snapshot.reports;if !reports.contains(where:{$0.id==selected}) {selected=nil}}
+        if index != nil, let check, !reports.contains(where: { $0.id == check.reference }) {
+            self.check = nil
+        }
+        if let date=unconfirmedSleep, reports.contains(where:{abs($0.start.timeIntervalSince(date))<120}) {
+            unconfirmedSleep=nil
+        }
         contexts=snapshot.contexts
+        if index != nil {latestSleepChanged?(reports.first)}
     }
     private func mutate(_ action:@escaping ()throws->Void,reindex:Bool=false,done:((Bool)->Void)?=nil){
         storage.async{
@@ -146,8 +282,11 @@ final class Model: ObservableObject {
         }
     }
     func saveNote(_ note:NightNote,for id:Date,done:@escaping(Bool)->Void){mutate({try self.archive.save(note,for:id)},done:done)}
-    func deleteReport(_ id:Date){mutate({try self.archive.delete(id)},reindex:true){ok in
-        if ok {self.historyPage=HistoryPage(count:self.catalog.rows(self.historyKind,day:self.historyDay).count,requested:self.historyPage).index;self.historyReturn=false;self.page=1}
+    func deleteReport(_ id:Date){
+        let removed = reports.first{$0.id == id}
+        let finishedCheck = check?.result(reports)?.later.id == id ? check : nil
+        mutate({try self.archive.delete(id)},reindex:true){ok in
+        if ok {if let removed {RuleHistory.shared.remove(removed)};if let finishedCheck, self.check == finishedCheck {self.check=nil};self.environment.remove(id);self.historyPage=HistoryPage(count:self.catalog.rows(self.historyKind,day:self.historyDay).count,requested:self.historyPage).index;self.historyReturn=false;self.trendReturn=false;self.page=1}
     }}
     func exportHistory(){
         guard let window=NSApp.keyWindow else{return}
@@ -168,10 +307,11 @@ final class Model: ObservableObject {
                 DispatchQueue.main.async{self.publish(s,index:i)}
             } catch {DispatchQueue.main.async{self.error="本机历史未能读取，已保留原文件。"}}
         }
-        restore();refresh()
+        observeRadio();restore();refresh()
     }
-    func refresh() {
-        guard !loading else{return};loading=true;error=nil
+    func refresh(wake:Date?=nil) {
+        guard !loading else{if let wake {queuedWake=wake};return}
+        loading=true;error=nil
         DispatchQueue.global(qos:.utility).async{
             do{
                 let rows=try PowerLog.read()
@@ -179,11 +319,19 @@ final class Model: ObservableObject {
                     do{
                         try self.ensureOpen();try self.archive.merge(rows)
                         let s=self.archive.snapshot,i=HistoryCatalog(s.reports)
-                        DispatchQueue.main.async{self.publish(s,index:i);self.loading=false;self.updated=Date();self.error=nil}
-                    }catch{DispatchQueue.main.async{self.loading=false;self.error="归档失败，原有记录已保留。请检查本机存储后重试。"}}
+                        DispatchQueue.main.async{
+                            self.publish(s,index:i);self.updated=Date();self.error=nil
+                            if let wake,let latest=s.reports.first {self.battery.reportSleepLoss(latest,wake:wake)}
+                            self.finishedRefresh()
+                        }
+                    }catch{DispatchQueue.main.async{self.error="归档失败，原有记录已保留。请检查本机存储后重试。";self.finishedRefresh()}}
                 }
-            }catch{DispatchQueue.main.async{self.loading=false;self.error="未能读取系统电源日志，仍可查看已归档记录。"}}
+            }catch{DispatchQueue.main.async{self.error="未能读取系统电源日志，仍可查看已归档记录。";self.finishedRefresh()}}
         }
+    }
+    private func finishedRefresh(){
+        loading=false
+        if let wake=queuedWake {queuedWake=nil;refresh(wake:wake)}
     }
     func finishWrites(){storage.sync{}}
 }

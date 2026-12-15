@@ -41,6 +41,7 @@ struct Health {
     }
 }
 final class BatteryMonitor:NSObject,ObservableObject,UNUserNotificationCenterDelegate {
+    let energy = EnergyLog()
     @Published var reading:BatteryReading?
     @Published var health=Health()
     @Published var lowPower=false
@@ -52,6 +53,9 @@ final class BatteryMonitor:NSObject,ObservableObject,UNUserNotificationCenterDel
     @Published var lowLimit=BatteryNotice.low.threshold(UserDefaults.standard.integer(forKey:"battery.low.limit"))
     @Published var targetLimit=BatteryNotice.target.threshold(UserDefaults.standard.integer(forKey:"battery.target.limit"))
     @Published var showPercent=UserDefaults.standard.bool(forKey:"battery.menuPercent")
+    @Published private(set) var morning=UserDefaults.standard.bool(forKey:"sleep.morning")
+    @Published private(set) var sleepAlert=UserDefaults.standard.bool(forKey:"sleep.alert")
+    @Published private(set) var sleepLimit=SleepLossAlert.limit(UserDefaults.standard.integer(forKey:"sleep.limit"))
     var updateMenu:(()->Void)?
     private let prefs=UserDefaults.standard
     private var source:CFRunLoopSource?, powerObserver:NSObjectProtocol?
@@ -67,14 +71,17 @@ final class BatteryMonitor:NSObject,ObservableObject,UNUserNotificationCenterDel
         powerObserver=NotificationCenter.default.addObserver(forName:.NSProcessInfoPowerStateDidChange,object:nil,queue:.main){[weak self] _ in self?.update()}
         update(); permission()
     }
-    func stop(){if let source{CFRunLoopSourceInvalidate(source)};if let powerObserver{NotificationCenter.default.removeObserver(powerObserver)}}
+    func stop(){energy.finish();if let source{CFRunLoopSourceInvalidate(source)};if let powerObserver{NotificationCenter.default.removeObserver(powerObserver)}}
     func update(){
-        reading=BatteryReading.current();lowPower=ProcessInfo.processInfo.isLowPowerModeEnabled;updateMenu?();evaluate()
+        reading=BatteryReading.current()
+        energy.update(reading)
+        if lastHealth.map({ !Calendar.current.isDateInToday($0) }) ?? true { refreshHealth() }
+        lowPower=ProcessInfo.processInfo.isLowPowerModeEnabled;updateMenu?();evaluate()
     }
     func refreshHealth(){
         guard !healthBusy, lastHealth.map({Date().timeIntervalSince($0)>300}) ?? true else {return}
         healthBusy=true;DispatchQueue.global(qos:.utility).async{
-            let h=Health.read();DispatchQueue.main.async{self.health=h;self.healthBusy=false;self.lastHealth=Date()}
+            let h=Health.read();DispatchQueue.main.async{self.health=h;self.energy.sample(h);self.healthBusy=false;self.lastHealth=Date()}
         }
     }
     func permission(){UNUserNotificationCenter.current().getNotificationSettings { s in
@@ -96,14 +103,48 @@ final class BatteryMonitor:NSObject,ObservableObject,UNUserNotificationCenterDel
     func setEnabled(_ n:BatteryNotice,_ on:Bool){
         message=nil
         if !on {store(n,false);return}
-        if deliveryAllowed {store(n,true);return}
+        authorizeAlerts {self.store(n,true)}
+    }
+    func setSleepLimit(_ value:Int){
+        sleepLimit=SleepLossAlert.limit(value);prefs.set(sleepLimit,forKey:"sleep.limit")
+    }
+    func setMorning(_ on: Bool) {
+        message=nil
+        if !on { morning=false; prefs.set(false,forKey:"sleep.morning"); return }
+        authorizeAlerts { self.morning=true; self.prefs.set(true,forKey:"sleep.morning") }
+    }
+    func setSleepAlert(_ on:Bool){
+        message=nil
+        if !on {sleepAlert=false;prefs.set(false,forKey:"sleep.alert");return}
+        authorizeAlerts {self.sleepAlert=true;self.prefs.set(true,forKey:"sleep.alert")}
+    }
+    private func authorizeAlerts(_ enable:@escaping ()->Void){
+        if deliveryAllowed {enable();return}
         guard !requesting else{return};requesting=true
         UNUserNotificationCenter.current().requestAuthorization(options:[.alert]) { ok,err in
             DispatchQueue.main.async{
                 self.requesting=false
-                if ok {self.store(n,true)} else {self.message=err == nil ? "通知未获允许，可到系统通知设置中开启。" : "未能申请通知权限，请检查系统通知设置。"}
+                if ok {enable()} else {self.message=err == nil ? "通知未获允许，可到系统通知设置中开启。" : "未能申请通知权限，请检查系统通知设置。"}
                 self.permission()
             }
+        }
+    }
+    func reportSleepLoss(_ r:Report,wake:Date){
+        let key="sleep.lastNotified"
+        let last = prefs.object(forKey:key) as? Date
+        let alert = sleepAlert && SleepLossAlert.eligible(r,wake:wake,lastSent:last,threshold:sleepLimit)
+        let digest = morning && Overview.morningEligible(r,wake:wake,last:last)
+        guard deliveryAllowed, alert || digest else { return }
+        prefs.set(r.id,forKey:key)
+        let c=UNMutableNotificationContent()
+        c.title = alert ? "合盖掉电达到提醒值" : "眠迹 · 睡眠简报"
+        let level = r.sawCharger ? "中途接过电" : "电量从 "+String(r.samples[0].level)+"% 变为 "+String(r.samples.last!.level)+"%"
+        c.body="合盖 "+span(r)+"，"+level+"，后台唤醒 \(r.wakes.count) 次。"
+        UNUserNotificationCenter.current().add(.init(identifier:"sleep.loss",content:c,trigger:nil)){err in
+            if err != nil {DispatchQueue.main.async{
+                if self.prefs.object(forKey:key) as? Date == r.id {self.prefs.removeObject(forKey:key)}
+                self.message="本次睡眠通知未送达，请检查通知权限。"
+            }}
         }
     }
     private func evaluate(){

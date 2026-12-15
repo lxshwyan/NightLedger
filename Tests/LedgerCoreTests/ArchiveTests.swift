@@ -9,6 +9,18 @@ final class ArchiveTests:XCTestCase{
         try FileManager.default.createDirectory(at:temp,withIntermediateDirectories:true);store=SleepArchive(root:folder)
     }
     override func tearDownWithError()throws{try FileManager.default.removeItem(at:temp)}
+    func testAlreadyOnReceiptSurvivesReopen() throws {
+        try reopen()
+        let a=r()
+        try store.merge([a])
+        try store.recordOff(a.start)
+        try store.recordRestore(a.end,off:a.start,alreadyOn:true)
+        try reopen()
+        XCTAssertEqual(store.snapshot.contexts[a.id]?.radio?.alreadyOn,true)
+        XCTAssertEqual(store.snapshot.contexts[a.id]?.radio?.restored,a.end)
+        let legacy=try JSONDecoder().decode(RadioReceipt.self,from:Data(#"{"off":1,"restored":2}"#.utf8))
+        XCTAssertNil(legacy.alreadyOn)
+    }
     var utc:Calendar{var c=Calendar(identifier:.gregorian);c.timeZone=TimeZone(secondsFromGMT:0)!;return c}
     func r(_ day:Int=1,_ hour:Int=23,_ hours:Double=6,_ loss:Int=6,_ wakes:Int=6,_ ac:Bool=false)->Report{
         let s=utc.date(from:.init(year:2026,month:10,day:day,hour:hour))!,e=s.addingTimeInterval(hours*3600)

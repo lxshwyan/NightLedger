@@ -11,14 +11,13 @@ extension RecordContext {
     var receipts:[String]{
         guard let radio else{return []}
         var text=[stamp(radio.off,"M/d HH:mm")+"  已关闭蓝牙"]
-        if let when=radio.restored{text.append(stamp(when,"M/d HH:mm")+"  已恢复蓝牙")}
+        if let when=radio.restored{text.append(stamp(when,"M/d HH:mm")+(radio.alreadyOn == true ? "  开盖时蓝牙已开启":"  已恢复蓝牙"))}
         return text
     }
 }
 struct SessionNotes:View{
     @ObservedObject var m:Model
     let r:Report
-    @State private var editing=false
     @State private var deleting=false
     var body:some View{
         let c=m.contexts[r.id] ?? RecordContext()
@@ -26,15 +25,14 @@ struct SessionNotes:View{
             Divider().padding(.vertical,5)
             HStack{
                 Text("当晚备注").font(.headline);Spacer()
-                Button(c.note.empty ? "添加备注":"编辑备注"){editing=true}
                 Menu{Button("删除这条记录…",role:.destructive){deleting=true}}label:{Image(systemName:"ellipsis.circle")}.menuStyle(.borderlessButton).fixedSize().accessibilityLabel("记录操作")
             }
             if !c.tags.isEmpty{Text(c.tags.joined(separator:" · ")).font(.callout.weight(.medium))}
             if !c.note.text.isEmpty{Text(c.note.text).textSelection(.enabled)}
-            if c.note.empty{Text("记下这次合盖前做了什么，对比两晚时可以一起看。").font(.callout).foregroundStyle(quiet)}
-            ForEach(c.receipts,id:\.self){s in Label(s,systemImage:"checkmark.circle").font(.caption).foregroundStyle(quiet)}
+            if c.note.empty{Button("记录合盖时的蓝牙、应用或外设状态"){m.editingReport=r.id}.buttonStyle(.link).font(.callout)}
+
         }.frame(maxWidth:.infinity,alignment:.leading)
-        .sheet(isPresented:$editing){NoteEditor(m:m,r:r,initial:c.note)}
+        .sheet(isPresented:Binding(get:{m.editingReport==r.id},set:{if !$0{m.editingReport=nil}})){NoteEditor(m:m,r:r,initial:c.note)}
         .alert("删除这条睡眠记录？",isPresented:$deleting){Button("取消",role:.cancel){};Button("删除",role:.destructive){m.deleteReport(r.id)}}message:{Text("同时删除这条记录的备注和关联动作，以后刷新也不会重新导入。此操作无法撤销。")}
     }
 }
@@ -71,7 +69,9 @@ struct TrendsView:View{
     var body:some View{
         let g=NightGroups(reports:m.reports,contexts:m.contexts,factor:factor)
         ScrollView{VStack(alignment:.leading,spacing:18){
-            HStack{Text("按合盖条件比较").font(.title3.weight(.semibold));Spacer()
+            WeekTrend(m:m)
+            Divider()
+            HStack{Text("全部历史 · 按条件比较").font(.title3.weight(.semibold));Spacer()
                 Picker("比较条件",selection:$factor){Text("蓝牙").tag(NightFactor.bluetooth);Text("UU 远程").tag(NightFactor.remote)}.pickerStyle(.segmented).labelsHidden().frame(width:165)}
             Grid(alignment:.leading,horizontalSpacing:16,verticalSpacing:0){
                 GridRow{Text("合盖时状态").frame(maxWidth:.infinity,alignment:.leading);Text("夜数").frame(width:52,alignment:.trailing);Text("掉电 / 小时").frame(width:136,alignment:.trailing);Text("唤醒 / 小时").frame(width:105,alignment:.trailing)}.font(.caption.weight(.medium)).foregroundStyle(quiet).padding(.vertical,10)
@@ -80,15 +80,16 @@ struct TrendsView:View{
                 group(factor == .bluetooth ? "蓝牙开启":"保留 UU",g.no)
             }.frame(maxWidth:.infinity,alignment:.leading)
             if g.yes.nights == 0 || g.no.nights == 0 {
-                Text("还缺少可对照的夜晚").font(.headline)
-                Text("在睡眠报告的「当晚备注」标记合盖时的状态。两组都有记录后，就能查看各自典型的掉电和唤醒频率。").font(.callout).foregroundStyle(quiet)
-            }else{Text("两组显示各晚每小时掉电和唤醒次数的中位数。其他应用、外设和睡眠时长也可能影响结果。").font(.callout).foregroundStyle(quiet)}
+
+                Text("在备注里标记两种状态后，即可对比。").font(.callout).foregroundStyle(quiet)
+            }else{Text("对比仅供参考，其他因素也会影响耗电。").font(.callout).foregroundStyle(quiet)}
             if g.unclassified>0 {Text("另有 \(g.unclassified) 晚缺少这个条件，或同晚标记冲突，未计入两组。").font(.callout).foregroundStyle(quiet)}
             Button("去历史记录添加备注"){m.page=1}
             Divider()
-            Text("哪些夜晚会计入？").font(.headline)
+            DisclosureGroup("哪些夜晚会计入？"){VStack(alignment:.leading,spacing:8){
             Text("取跨夜或清晨 6 点前入睡、中午前醒来的记录，时长为 2 到 24 小时。排除中途接电和电量回升。同一醒来日期只取条件明确的最长一段。").font(.callout).foregroundStyle(quiet)
             if factor == .bluetooth {Text("蓝牙状态来自你的备注，或眠迹在合盖时确认的关闭动作。它只描述合盖时刻，无法证明蓝牙整晚保持同一状态。").font(.callout).foregroundStyle(quiet)}
+            }}
         }.padding(.horizontal,32).padding(.vertical,22).frame(maxWidth:.infinity,alignment:.leading)}
     }
     @ViewBuilder private func group(_ name:String,_ group:NightGroup)->some View{

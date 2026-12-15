@@ -29,3 +29,32 @@ final class ComparisonTests:XCTestCase{
         XCTAssertEqual(pair?.later.id,first.id);XCTAssertEqual(pair?.earlier.id,earlier.id)
     }
 }
+
+extension ComparisonTests {
+    func testBaselineUsesEarlierCalendarWeekOnly(){
+        let target=report(10)
+        let history=[report(2,endLevel:40),report(3,endLevel:80),report(5,endLevel:72),
+                     report(8,endLevel:64),report(9,endLevel:56),target,report(11,endLevel:40)]
+        let b=SleepBaseline(report:target,history:history,calendar:utc)
+        XCTAssertEqual(b?.nights,4);XCTAssertEqual(b?.typical,1.5);XCTAssertEqual(b?.rate,1)
+    }
+    func testBaselineNeverUsesMixedPowerGainOrSameNightTwice(){
+        let history=[report(2),report(2,22),report(3,ac:true),report(4,endLevel:81),report(5)]
+        XCTAssertNil(SleepBaseline(report:report(6),history:history,calendar:utc))
+        XCTAssertNil(SleepBaseline(report:report(6,ac:true),history:[report(),report(2),report(3)],calendar:utc))
+        XCTAssertNil(SleepBaseline(report:report(6,12,hours:2),history:[report(),report(2),report(3)],calendar:utc))
+    }
+    func testSleepLossAlertThresholdAndDuplicateWake(){
+        let r=report(endLevel:75)
+        XCTAssertTrue(SleepLossAlert.eligible(r,wake:r.end.addingTimeInterval(5),lastSent:nil,threshold:5))
+        XCTAssertFalse(SleepLossAlert.eligible(r,wake:r.end,lastSent:nil,threshold:8))
+        XCTAssertFalse(SleepLossAlert.eligible(r,wake:r.end,lastSent:r.id,threshold:5))
+        XCTAssertFalse(SleepLossAlert.eligible(r,wake:r.end.addingTimeInterval(121),lastSent:nil,threshold:5))
+        XCTAssertEqual(SleepLossAlert.limit(0),5)
+    }
+    func testSleepLossAlertExcludesShortMixedAndRising(){
+        for r in [report(hours:1),report(ac:true),report(endLevel:82)]{
+            XCTAssertFalse(SleepLossAlert.eligible(r,wake:r.end,lastSent:nil,threshold:3))
+        }
+    }
+}
