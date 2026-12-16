@@ -13,6 +13,7 @@ struct FeatureGuide:View {
         }
     }
     private let items:[Item] = [
+        Item(5,"macwindow.on.rectangle","切换窗口和搜索应用","快捷操作 · 按窗口标题、拼音或名称查找，支持缩略图和全局快捷键。"),
         Item(11,"cpu","查找占用高或卡住的应用","任务管理 · 搜名称、拼音或 PID，右键退出。开启「检测响应」可置顶可能卡住的应用。"),
         Item(9,"square.grid.2x2","选择场景模式","睡眠、通勤、办公、远程、省电和自定义，到期恢复。"),
         Item(10,"calendar","查看 30 天耗电日历","按日期寻找掉电偏快的夜晚。",0),

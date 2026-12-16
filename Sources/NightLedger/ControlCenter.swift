@@ -24,6 +24,7 @@ struct ControlCenter:View {
     @ObservedObject var battery:BatteryMonitor
     @ObservedObject var q:QuickActions
     @ObservedObject var wifi:WifiRule
+    let switchWindow:()->Void
     let go:(Int)->Void
     @State private var confirmWifi=false
     var body:some View {
@@ -32,6 +33,8 @@ struct ControlCenter:View {
                 LunarMark(size:23)
                 Text("眠迹").font(.headline)
                 Spacer()
+                Button("切换窗口",action:switchWindow).buttonStyle(.link)
+                Divider().frame(height:12)
                 Button("任务管理"){go(11)}.buttonStyle(.link)
                 Divider().frame(height:12)
                 Button("打开首页"){go(8)}.buttonStyle(.link)

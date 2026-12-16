@@ -16,7 +16,10 @@ final class Delegate:NSObject,NSApplicationDelegate {
         if controls.isShown {controls.performClose(nil);return}
         model.expireScene()
         controls.behavior = .transient
-        controls.contentViewController=NSHostingController(rootView:ControlCenter(m:model,battery:model.battery,q:model.quick,wifi:model.wifi){[weak self] page in
+        controls.contentViewController=NSHostingController(rootView:ControlCenter(m:model,battery:model.battery,q:model.quick,wifi:model.wifi,switchWindow:{[weak self] in
+            self?.controls.performClose(nil)
+            DispatchQueue.main.async {WindowSwitcher.shared.open()}
+        }){[weak self] page in
             guard let self else{return}
             self.controls.performClose(nil)
             self.model.navigate(page)
@@ -46,7 +49,7 @@ final class Delegate:NSObject,NSApplicationDelegate {
             summary?.title="上次合盖 · "+delta+" · 唤醒 \(r.wakes.count) 次"
             summary?.toolTip=stamp(r.start,"M/d HH:mm")+" – "+stamp(r.end,"M/d HH:mm")+"，点按查看报告"
         }
-        for (title,action,key) in [("今日概览",#selector(showHome),""),("任务管理",#selector(showTasks),""),("查看睡眠报告",#selector(showReport),""),("合盖检查…",#selector(showCheck),""),("查看合盖活动",#selector(showActivity),""),("睡眠周报",#selector(showWeek),""),("电池与提醒…",#selector(showBattery),""),("应用唤醒规则…",#selector(showAppRule),""),("蓝牙规则…",#selector(showRule),""),("快捷操作…",#selector(showQuick),""),("关闭显示器",#selector(displayOff),""),("限时保持唤醒",#selector(toggleAwake),""),("退出眠迹",#selector(quit),"q")]{
+        for (title,action,key) in [("今日概览",#selector(showHome),""),("切换窗口",#selector(switchWindow),""),("任务管理",#selector(showTasks),""),("查看睡眠报告",#selector(showReport),""),("合盖检查…",#selector(showCheck),""),("查看合盖活动",#selector(showActivity),""),("睡眠周报",#selector(showWeek),""),("电池与提醒…",#selector(showBattery),""),("应用唤醒规则…",#selector(showAppRule),""),("蓝牙规则…",#selector(showRule),""),("快捷操作…",#selector(showQuick),""),("关闭显示器",#selector(displayOff),""),("限时保持唤醒",#selector(toggleAwake),""),("退出眠迹",#selector(quit),"q")]{
             if ["电池与提醒…","关闭显示器","退出眠迹"].contains(title) {menu.addItem(.separator())};let i=menu.addItem(withTitle:title,action:action,keyEquivalent:key);i.target=self
         };shortcuts=menu
         item.button?.target=self
@@ -65,8 +68,8 @@ final class Delegate:NSObject,NSApplicationDelegate {
         }
         model.appAwake.start()
         let center=NSWorkspace.shared.notificationCenter
-        observers.append(center.addObserver(forName:NSWorkspace.screensDidSleepNotification,object:nil,queue:.main){[weak self] _ in self?.model.screenSlept()})
-        observers.append(center.addObserver(forName:NSWorkspace.willSleepNotification,object:nil,queue:.main){[weak self] _ in self?.slept=true; self?.model.appAwake.sleep(true); self?.model.quick.stop(); self?.model.sleep()})
+        observers.append(center.addObserver(forName:NSWorkspace.screensDidSleepNotification,object:nil,queue:.main){[weak self] _ in MainActor.assumeIsolated {WindowSwitcher.shared.dismiss()};self?.model.screenSlept()})
+        observers.append(center.addObserver(forName:NSWorkspace.willSleepNotification,object:nil,queue:.main){[weak self] _ in MainActor.assumeIsolated {WindowSwitcher.shared.dismiss()}; self?.slept=true; self?.model.appAwake.sleep(true); self?.model.quick.stop(); self?.model.sleep()})
         for name in [NSWorkspace.didWakeNotification,NSWorkspace.screensDidWakeNotification,NSWorkspace.sessionDidBecomeActiveNotification] {
             observers.append(center.addObserver(forName:name,object:nil,queue:.main){[weak self] _ in
                 guard let self else{return}; if Hardware.closed != true { self.model.appAwake.sleep(false) }; self.model.wake()
@@ -120,6 +123,15 @@ final class Delegate:NSObject,NSApplicationDelegate {
             }
             return event
         }
+        let switcher=WindowSwitcher.shared
+        switcher.showMain={ [weak self] in self?.show() }
+        switcher.inspect={ [weak self] pid in
+            guard let self else {return}
+            self.model.navigate(11)
+            self.model.taskSearch=String(pid)
+            self.show()
+        }
+        switcher.start()
         model.start();show()
         if CommandLine.arguments.contains("--control-center") {DispatchQueue.main.async { self.statusClick() }}
     }
@@ -149,11 +161,13 @@ final class Delegate:NSObject,NSApplicationDelegate {
         view.addItem(withTitle:"刷新睡眠记录",action:#selector(reloadSleep),keyEquivalent:"r").target=self
         view.addItem(withTitle:"睡眠周报",action:#selector(showWeek),keyEquivalent:"7").target=self
         let windows=submenu("窗口")
+        windows.addItem(withTitle:"切换窗口",action:#selector(switchWindow),keyEquivalent:"8").target=self
         let open=windows.addItem(withTitle:"显示主窗口",action:#selector(openMainWindow),keyEquivalent:"");open.target=self
         windows.addItem(withTitle:"最小化",action:#selector(NSWindow.performMiniaturize(_:)),keyEquivalent:"m")
         windows.addItem(withTitle:"关闭窗口",action:#selector(NSWindow.performClose(_:)),keyEquivalent:"w")
         NSApp.mainMenu=bar;NSApp.windowsMenu=windows
     }
+    @MainActor @objc func switchWindow(){WindowSwitcher.shared.open()}
     @objc func openMainWindow(){show()}
     func show(){
         if window.isMiniaturized {window.deminiaturize(nil)}

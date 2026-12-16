@@ -131,7 +131,7 @@ struct Dashboard:View {
                     Label("主版本运行中，预览版暂停合盖控制。",systemImage:"info.circle").hint().padding(.top,9)
                 }
                 if m.page != 9 {SceneBanner(m:m).padding(.horizontal,30)}
-                if m.page == 11 {ProcessView(model:m)}
+                if m.page == 11 {ProcessView(model:m).id(m.taskSearch)}
                 else if m.page == 10 {ReviewPage(m:m)}
                 else if m.page == 9 {ScenePage(m:m,q:m.quick)}
                 else if m.page == 8 { Home(m:m,battery:m.battery) }

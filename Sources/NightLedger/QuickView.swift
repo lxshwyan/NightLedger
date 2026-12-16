@@ -18,6 +18,7 @@ struct QuickView:View{
             row("powerplug","拔电后结束保持唤醒"){
                 Toggle("拔电后结束保持唤醒",isOn:Binding(get:{q.stopOnBattery},set:q.unplugSetting)).labelsHidden().toggleStyle(.switch)}
             Divider()
+            SwitchSettings()
             row("display","让屏幕休眠"){Button("关闭显示器"){q.sleepDisplay()}}
             Divider()
             row("person.crop.circle","登录时启动眠迹"){

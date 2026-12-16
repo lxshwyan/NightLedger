@@ -7,7 +7,7 @@
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
-<key>CFBundleShortVersionString</key><string>3.1.0</string><key>CFBundleVersion</key><string>17</string>
+<key>CFBundleShortVersionString</key><string>3.1.1</string><key>CFBundleVersion</key><string>18</string>
 <key>NightLedgerPreview</key><true/>
 <key>LSFileQuarantineEnabled</key><true/>
 <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>

@@ -1,0 +1,267 @@
+import SwiftUI
+import LedgerCore
+import ApplicationServices
+
+enum SwitchStyle:String, Codable, CaseIterable {
+    case titles="窗口标题", icons="应用图标", thumbnails="缩略图"
+    var symbol:String {
+        switch self {
+        case .titles: return "list.bullet.rectangle"
+        case .icons: return "square.grid.3x2"
+        case .thumbnails: return "rectangle.grid.2x2"
+        }
+    }
+}
+
+struct SwitchOptions: Codable {
+    var style=SwitchStyle.titles
+    var size=1
+    var theme=0
+    var release=true
+    var pointerScreen=true
+    var includeHidden=true
+    var includeMinimized=true
+    var excluded=Set<String>()
+}
+
+private final class SwitchPanel:NSPanel {
+    override var canBecomeKey:Bool {true}
+    override var canBecomeMain:Bool {false}
+    override func resignKey() {
+        super.resignKey()
+        if isVisible {WindowSwitcher.shared.dismiss()}
+    }
+    override func sendEvent(_ event:NSEvent) {
+        if event.type == .keyDown, (firstResponder as? NSTextView)?.hasMarkedText() != true {
+            let picker=WindowSwitcher.shared
+            switch event.keyCode {
+            case 53: picker.dismiss();return
+            case 36,76: picker.choose();return
+            case 48: picker.move(event.modifierFlags.contains(.shift) ? -1:1);return
+            case 125: picker.move(picker.columns);return
+            case 126: picker.move(-picker.columns);return
+            default:break
+            }
+            if picker.query.isEmpty && [123,124].contains(event.keyCode) {
+                picker.move(event.keyCode==123 ? -1:1);return
+            }
+        }
+        super.sendEvent(event)
+        if event.type == .keyDown, isKeyWindow, let editor=firstResponder as? NSTextView {
+            WindowSwitcher.shared.composition(editor.hasMarkedText() ? editor.string : nil)
+        }
+    }
+}
+
+@MainActor
+final class WindowSwitcher:ObservableObject {
+    static let shared=WindowSwitcher()
+    private static let optionsKey="switch.options"
+    private static let shortcutKey="switch.hotKey"
+    private let keys=SwitchHotKeys()
+    @Published var options:SwitchOptions {
+        didSet {if let data=try? JSONEncoder().encode(options) {UserDefaults.standard.set(data,forKey:Self.optionsKey)}}
+    }
+    @Published private(set) var shortcut=WindowShortcut.off
+    @Published private(set) var conflict:String?
+    @Published private(set) var trusted=false
+    @Published private(set) var recording=false
+    @Published var query="" {didSet {filter()}}
+    @Published private(set) var results=[WindowTarget]()
+    @Published private(set) var index=0
+    @Published private(set) var loading=false
+    @Published private(set) var thumbnails=[UUID:CGImage]()
+    @Published private(set) var status:String?
+    private var targets=[WindowTarget]()
+    private var panel:SwitchPanel?
+    private var reading:Task<Void,Never>?
+    private var rendering:Task<Void,Never>?
+    private var releaseWatch:Timer?
+    private var offset=0
+    private var marked:String?
+    private var released=false
+    private var width:CGFloat=650
+    private var height:CGFloat=460
+    private var generation=UUID()
+    var inspect:((pid_t)->Void)?
+    var showMain:(()->Void)?
+    var style:SwitchStyle {
+        guard trusted else {return .icons}
+        return options.style == .thumbnails && !recording ? .titles : options.style
+    }
+    var columns:Int {
+        switch style {
+        case .icons:return max(1,Int((width-24)/104))
+        case .titles:return 1
+        case .thumbnails:return max(1,Int((width-24)/192))
+        }
+    }
+    var rowHeight:CGFloat {style == .icons ? 93 : style == .titles ? 49 : 154}
+    var capacity:Int {max(1,Int((height-116)/rowHeight))*columns}
+    var page:[WindowTarget] {Array(results.dropFirst(index/capacity*capacity).prefix(capacity))}
+    var selected:WindowTarget? {results.indices.contains(index) ? results[index]:nil}
+
+    private init() {
+        options=UserDefaults.standard.data(forKey:Self.optionsKey).flatMap{try? JSONDecoder().decode(SwitchOptions.self,from:$0)} ?? SwitchOptions()
+    }
+    func start() {
+        if let raw=UserDefaults.standard.string(forKey:Self.shortcutKey),let key=WindowShortcut(rawValue:raw){configure(key)}
+    }
+    func configure(_ choice:WindowShortcut) {
+        if choice == .option && !NSRunningApplication.runningApplications(withBundleIdentifier:"com.lwouis.alt-tab-macos").isEmpty {
+            conflict="AltTab 正在运行。请先退出它，或选择其他快捷键。"
+            return
+        }
+        guard keys.register(choice) else {
+            if !keys.register(shortcut) {shortcut = .off}
+            conflict="快捷键已被占用，请换一个组合。"
+            return
+        }
+        conflict=nil
+        shortcut=choice
+        UserDefaults.standard.set(choice.rawValue,forKey:Self.shortcutKey)
+    }
+    func permissions() {
+        trusted=AXIsProcessTrusted()
+        recording=options.style == .thumbnails && CGPreflightScreenCaptureAccess()
+    }
+    func requestAccessibility() {
+        let options=[kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String:true]
+        _=AXIsProcessTrustedWithOptions(options as CFDictionary)
+        permissions()
+    }
+    func requestCapture() {
+        if !CGRequestScreenCaptureAccess(),let url=URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+            NSWorkspace.shared.open(url)
+        }
+        permissions()
+    }
+    func open(step:Int=0) {
+        if panel != nil {move(step == 0 ? 1 : step);return}
+        permissions()
+        let token=UUID()
+        generation=token
+        let front=NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let apps=NSWorkspace.shared.runningApplications.filter { app in
+            app.activationPolicy == .regular && !app.isTerminated && (options.includeHidden || !app.isHidden)
+                && !options.excluded.contains(app.bundleIdentifier ?? "")
+        }
+        offset=step
+        released=false
+        loading=true
+        status=nil
+        query=""
+        let individual=style != .icons, include=options.includeMinimized
+        let mouse=NSEvent.mouseLocation
+        let preferred=options.pointerScreen ? NSScreen.screens.first{$0.frame.contains(mouse)} : NSScreen.screens.first
+        let screen=(preferred ?? NSScreen.main)?.visibleFrame ?? CGRect(x:0,y:0,width:960,height:680)
+        let scale=options.size == 0 ? 0.84 : options.size == 2 ? 1.2 : 1
+        width=min(screen.width-36,(style == .titles ? 640.0:784.0)*scale)
+        height=min(screen.height-40,(style == .icons ? 350.0:534.0)*scale)
+        let rect=NSRect(x:screen.midX-width/2,y:screen.midY-height/2,width:width,height:height).integral
+        let w=SwitchPanel(contentRect:rect,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
+        w.title="眠迹 · 切换窗口"
+        w.isReleasedWhenClosed=false
+        w.isOpaque=false
+        w.backgroundColor = .clear
+        w.hasShadow=true
+        w.hidesOnDeactivate=false
+        w.level = .popUpMenu
+        w.collectionBehavior=[.canJoinAllSpaces,.fullScreenAuxiliary,.transient,.ignoresCycle]
+        w.animationBehavior = .none
+        w.appearance=options.theme==0 ? nil : NSAppearance(named:options.theme==1 ? .aqua:.darkAqua)
+        panel=w
+        w.contentView=NSHostingView(rootView:WindowPalette(picker:self))
+        w.setFrame(rect,display:true)
+        w.makeKeyAndOrderFront(nil)
+        if step != 0 && options.release {
+            let timer=Timer(timeInterval:0.025,repeats:true) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    if !NSEvent.modifierFlags.contains(.option) {self?.releaseOption()}
+                }
+            }
+            releaseWatch=timer
+            RunLoop.main.add(timer,forMode:.common)
+        }
+        reading=Task { [weak self] in
+            let entries=await WindowCatalog.load(apps:apps,front:front,individual:individual,includeMinimized:include)
+            guard !Task.isCancelled,let self,self.generation==token else {return}
+            self.targets=entries
+            self.loading=false
+            self.filter()
+            let initial = entries.first?.app.processIdentifier==front ? self.offset : max(0,self.offset-1)
+            if self.query.isEmpty {self.move(initial)}
+            if self.released && self.query.isEmpty {self.choose()}
+        }
+    }
+
+    private func releaseOption() {
+        releaseWatch?.invalidate(); releaseWatch=nil
+        guard query.isEmpty && marked == nil else {return}
+        released=true
+        if !loading {choose()}
+    }
+    func composition(_ text:String?) {
+        guard text != marked else {return}
+        marked=text
+        filter()
+    }
+    private func filter() {
+        // Chinese input methods may insert syllable separators while composing.
+        let term=marked?.replacingOccurrences(of:"'",with:"") ?? query
+        results=term.isEmpty ? targets : targets.filter{$0.search.matches(term)}
+        index=0
+        updateImages()
+    }
+    func move(_ delta:Int) {
+        if loading {offset+=delta;return}
+        let old=index/capacity
+        index=WindowSelection.move(index,by:delta,count:results.count)
+        if index/capacity != old {updateImages()}
+    }
+    private func updateImages() {
+        rendering?.cancel()
+        thumbnails.removeAll()
+        guard style == .thumbnails,!results.isEmpty else {return}
+        let items=page
+        rendering=Task { [weak self] in
+            do {try await Task.sleep(for:.milliseconds(100))} catch {return}
+            await WindowThumbnails.read(items) { [weak self] id,image in
+                if !Task.isCancelled {self?.thumbnails[id]=image}
+            }
+        }
+    }
+    func inspectSelected() {
+        guard let item=selected,!item.app.isTerminated else {return}
+        dismiss()
+        inspect?(item.app.processIdentifier)
+    }
+    func choose(_ target:WindowTarget?=nil) {
+        guard !loading,let item=target ?? selected else {return}
+        if item.app.isTerminated {status="应用已退出，请重新选择";return}
+        if item.app.processIdentifier==getpid() {dismiss();showMain?();return}
+        item.app.unhide()
+        if !item.app.activate(options:[]) {status="无法激活该应用，请重新选择";return}
+        dismiss()
+        if item.window != nil {
+            Task.detached(priority:.userInitiated) {
+                _=WindowCatalog.raise(item)
+            }
+        }
+    }
+    func dismiss() {
+        guard let current=panel else {return}
+        generation=UUID()
+        panel=nil
+        releaseWatch?.invalidate(); releaseWatch=nil
+        reading?.cancel(); reading=nil
+        rendering?.cancel(); rendering=nil
+        current.orderOut(nil)
+        current.contentView=nil
+        targets=[]
+        results=[]
+        marked=nil
+        thumbnails.removeAll()
+        query=""
+    }
+}
