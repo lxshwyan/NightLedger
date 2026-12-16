@@ -4,6 +4,8 @@ struct WindowPalette:View {
     @ObservedObject var picker:WindowSwitcher
     @FocusState private var focus:Bool
     @State private var hover:UUID?
+    @State private var visible=Set<UUID>()
+    @State private var images=[UUID:CGImage]()
     var body:some View {
         VStack(spacing:0) {
             HStack(spacing:10) {
@@ -27,16 +29,7 @@ struct WindowPalette:View {
                     ContentUnavailableView("没有匹配项",systemImage:"rectangle.on.rectangle.slash",
                                            description:Text(picker.query.isEmpty ? "可在快捷操作中调整排除列表。":"换个名字或试试拼音首字母。"))
                 } else {
-                    LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:6),count:picker.columns),spacing:4) {
-                        ForEach(picker.page){item in
-                            Button{picker.choose(item)} label:{cell(item)}
-                                .buttonStyle(.plain).onHover{inside in
-                                    if inside {hover=item.id} else if hover==item.id {hover=nil}
-                                }
-                                .accessibilityLabel(item.name+" "+item.title)
-                                .accessibilityAddTraits(picker.selected?.id == item.id ? .isSelected:[])
-                        }
-                    }.padding(.horizontal,12).padding(.top,8)
+                    windowGrid
                 }
             }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:picker.results.isEmpty ? .center:.top)
             Divider()
@@ -48,10 +41,6 @@ struct WindowPalette:View {
                     Text("↩  切换")
                 }
                 Spacer(minLength:4)
-                if picker.results.count>picker.capacity {
-                    Button{picker.move(-picker.index%picker.capacity-1)}label:{Image(systemName:"chevron.left")}.accessibilityLabel("上一页")
-                    Button{picker.move(picker.capacity-picker.index%picker.capacity)}label:{Image(systemName:"chevron.right")}.accessibilityLabel("下一页")
-                }
                 Button{picker.inspectSelected()}label:{Label("任务管理",systemImage:"cpu")}
                     .buttonStyle(.link).help("查看所选应用的 CPU 和内存").disabled(picker.selected==nil)
             }.font(.callout).foregroundStyle(quiet).padding(.horizontal,18).frame(height:44)
@@ -59,6 +48,47 @@ struct WindowPalette:View {
         .foregroundStyle(ink).background(surface).clipShape(RoundedRectangle(cornerRadius:18))
         .overlay(RoundedRectangle(cornerRadius:18).stroke(quiet.opacity(0.24)).allowsHitTesting(false))
         .onAppear{focus=true}
+    }
+
+    private var windowGrid:some View {
+        ScrollViewReader { proxy in
+            ScrollView(.vertical) {
+                LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:8),count:picker.columns),spacing:6) {
+                    ForEach(picker.results){item in
+                        Button{picker.choose(item)} label:{cell(item)}
+                            .buttonStyle(.plain)
+                            .onHover { inside in
+                                if inside {hover=item.id} else if hover==item.id {hover=nil}
+                            }
+                            .accessibilityLabel(item.name+" "+item.title)
+                            .accessibilityAddTraits(picker.selected?.id == item.id ? .isSelected:[])
+                            .id(item.id)
+                            .onAppear {if picker.style == .thumbnails {visible.insert(item.id)}}
+                            .onDisappear {visible.remove(item.id)}
+                    }
+                }.padding(.horizontal,12).padding(.vertical,10)
+            }
+            .onChange(of:picker.selected?.id,initial:true){_,id in
+                if let id {proxy.scrollTo(id)}
+            }
+            .onChange(of:picker.results.first?.id){_,id in
+                if let id, picker.index==0 {proxy.scrollTo(id,anchor:.top)}
+            }
+            .task(id:visible) {await loadVisibleImages()}
+        }
+    }
+
+    private func loadVisibleImages() async {
+        guard picker.style == .thumbnails else {return}
+        // Coalesce appearances during fast wheel/trackpad gestures. Keep no images on disk.
+        do {try await Task.sleep(for:.milliseconds(70))} catch {return}
+        let wanted=visible
+        images=images.filter{wanted.contains($0.key)}
+        var items=picker.results.filter{wanted.contains($0.id) && images[$0.id]==nil}
+        if let first=items.firstIndex(where:{$0.id==picker.selected?.id}) {items.swapAt(0,first)}
+        await WindowThumbnails.read(items) { id,image in
+            if !Task.isCancelled && visible.contains(id) {images[id]=image}
+        }
     }
 
     private func icon(_ item:WindowTarget,_ size:CGFloat)->some View {
@@ -89,18 +119,18 @@ struct WindowPalette:View {
             case .thumbnails:
                 VStack(spacing:7) {
                     Group {
-                        if let image=picker.thumbnails[item.id] {
+                        if let image=images[item.id] {
                             Image(decorative:image,scale:1).resizable().scaledToFit()
                         } else {icon(item,52)}
-                    }.frame(maxWidth:.infinity).frame(height:100).background(ink.opacity(0.045),in:RoundedRectangle(cornerRadius:7))
+                    }.frame(maxWidth:.infinity).frame(height:max(50,picker.rowHeight-58)).background(ink.opacity(0.045),in:RoundedRectangle(cornerRadius:7))
                     HStack(spacing:5) {
-                        icon(item,18)
-                        Text(item.title.isEmpty ? item.name:item.title).lineLimit(1).truncationMode(.middle).font(.callout)
+                        icon(item,21)
+                        Text(item.title.isEmpty ? item.name:item.title).lineLimit(1).truncationMode(.middle).font(.body.weight(.medium))
                         if item.minimized {Image(systemName:"minus.circle").foregroundStyle(quiet)}
                     }
                 }.padding(.horizontal,9)
             }
-        }.frame(maxWidth:.infinity).frame(height:picker.rowHeight-4)
+        }.frame(maxWidth:.infinity).frame(height:picker.rowHeight-6)
          .background(accent.opacity(selected ? 0.14:hover==item.id ? 0.07:0),in:RoundedRectangle(cornerRadius:10))
          .overlay(RoundedRectangle(cornerRadius:10).stroke(selected ? accent.opacity(0.8):.clear,lineWidth:1.5))
          .contentShape(Rectangle())

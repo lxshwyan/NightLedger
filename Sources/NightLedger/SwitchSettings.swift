@@ -43,7 +43,7 @@ struct SwitchSettings:View {
                             Text("停留搜索").tag(false)
                         }
                     }
-                    line("面板大小") {
+                    line(picker.options.style == .thumbnails ? "缩略图大小" : "面板大小") {
                         Picker("面板大小",selection:$picker.options.size) {
                             Text("小").tag(0); Text("中").tag(1); Text("大").tag(2)
                         }

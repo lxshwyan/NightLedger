@@ -38,8 +38,8 @@ private final class SwitchPanel:NSPanel {
             case 53: picker.dismiss();return
             case 36,76: picker.choose();return
             case 48: picker.move(event.modifierFlags.contains(.shift) ? -1:1);return
-            case 125: picker.move(picker.columns);return
-            case 126: picker.move(-picker.columns);return
+            case 125: picker.moveRow(down:true);return
+            case 126: picker.moveRow(down:false);return
             default:break
             }
             if picker.query.isEmpty && [123,124].contains(event.keyCode) {
@@ -70,18 +70,18 @@ final class WindowSwitcher:ObservableObject {
     @Published private(set) var results=[WindowTarget]()
     @Published private(set) var index=0
     @Published private(set) var loading=false
-    @Published private(set) var thumbnails=[UUID:CGImage]()
     @Published private(set) var status:String?
     private var targets=[WindowTarget]()
     private var panel:SwitchPanel?
     private var reading:Task<Void,Never>?
-    private var rendering:Task<Void,Never>?
     private var releaseWatch:Timer?
     private var offset=0
     private var marked:String?
     private var released=false
     private var width:CGFloat=650
     private var height:CGFloat=460
+    private var available=CGRect.zero
+    private var layout=ThumbnailLayout(screen:CGSize(width:960,height:680),size:1)
     private var generation=UUID()
     var inspect:((pid_t)->Void)?
     var showMain:(()->Void)?
@@ -93,12 +93,10 @@ final class WindowSwitcher:ObservableObject {
         switch style {
         case .icons:return max(1,Int((width-24)/104))
         case .titles:return 1
-        case .thumbnails:return max(1,Int((width-24)/192))
+        case .thumbnails:return layout.columns
         }
     }
-    var rowHeight:CGFloat {style == .icons ? 93 : style == .titles ? 49 : 154}
-    var capacity:Int {max(1,Int((height-116)/rowHeight))*columns}
-    var page:[WindowTarget] {Array(results.dropFirst(index/capacity*capacity).prefix(capacity))}
+    var rowHeight:CGFloat {style == .icons ? 93 : style == .titles ? 49 : layout.rowHeight}
     var selected:WindowTarget? {results.indices.contains(index) ? results[index]:nil}
 
     private init() {
@@ -156,8 +154,10 @@ final class WindowSwitcher:ObservableObject {
         let preferred=options.pointerScreen ? NSScreen.screens.first{$0.frame.contains(mouse)} : NSScreen.screens.first
         let screen=(preferred ?? NSScreen.main)?.visibleFrame ?? CGRect(x:0,y:0,width:960,height:680)
         let scale=options.size == 0 ? 0.84 : options.size == 2 ? 1.2 : 1
-        width=min(screen.width-36,(style == .titles ? 640.0:784.0)*scale)
-        height=min(screen.height-40,(style == .icons ? 350.0:534.0)*scale)
+        available=screen
+        layout=ThumbnailLayout(screen:screen.size,size:options.size)
+        width=style == .thumbnails ? layout.width : min(screen.width-36,(style == .titles ? 640.0:784.0)*scale)
+        height=style == .thumbnails ? layout.maximumHeight : min(screen.height-40,(style == .icons ? 440.0:534.0)*scale)
         let rect=NSRect(x:screen.midX-width/2,y:screen.midY-height/2,width:width,height:height).integral
         let w=SwitchPanel(contentRect:rect,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
         w.title="眠迹 · 切换窗口"
@@ -212,26 +212,25 @@ final class WindowSwitcher:ObservableObject {
         let term=marked?.replacingOccurrences(of:"'",with:"") ?? query
         results=term.isEmpty ? targets : targets.filter{$0.search.matches(term)}
         index=0
-        updateImages()
+        if let panel, !loading {
+            let rows=max(1,(results.count+columns-1)/columns)
+            let desired=style == .thumbnails ? layout.height(count:results.count) : min(height,118+CGFloat(rows)*rowHeight)
+            // Keep the search bar stationary while typing. Only the bottom edge moves.
+            let frame=panel.frame
+            let top=term.isEmpty ? available.midY+desired/2 : min(available.maxY-12,max(frame.maxY,available.minY+desired+12))
+            let next=CGRect(x:frame.minX,y:top-desired,width:frame.width,height:desired).integral
+            if next != frame {panel.setFrame(next,display:true)}
+        }
     }
     func move(_ delta:Int) {
         status=nil
         if loading {offset+=delta;return}
-        let old=index/capacity
         index=WindowSelection.move(index,by:delta,count:results.count)
-        if index/capacity != old {updateImages()}
     }
-    private func updateImages() {
-        rendering?.cancel()
-        thumbnails.removeAll()
-        guard style == .thumbnails,!results.isEmpty else {return}
-        let items=page
-        rendering=Task { [weak self] in
-            do {try await Task.sleep(for:.milliseconds(100))} catch {return}
-            await WindowThumbnails.read(items) { [weak self] id,image in
-                if !Task.isCancelled {self?.thumbnails[id]=image}
-            }
-        }
+    func moveRow(down:Bool) {
+        if loading {offset += down ? columns : -columns;return}
+        status=nil
+        index=WindowSelection.vertical(index,down:down,columns:columns,count:results.count)
     }
     func inspectSelected() {
         guard let item=selected,!item.app.isTerminated else {return}
@@ -285,13 +284,11 @@ final class WindowSwitcher:ObservableObject {
         panel=nil
         releaseWatch?.invalidate(); releaseWatch=nil
         reading?.cancel(); reading=nil
-        rendering?.cancel(); rendering=nil
         current.orderOut(nil)
         current.contentView=nil
         targets=[]
         results=[]
         marked=nil
-        thumbnails.removeAll()
         query=""
     }
 }
