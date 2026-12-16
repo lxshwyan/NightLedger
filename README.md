@@ -2,15 +2,25 @@
 
 早上打开 MacBook，昨晚合盖后掉了多少电？眠迹把系统电源日志整理成睡眠报告，让你回看电量、后台唤醒和当时的电源请求。无需账号，报告和备注保存在本机。
 
-## 下载安装
+**[下载 3.2.0 测试版 · Mac 安装包](https://github.com/lxshwyan/NightLedger/releases/download/v3.2.0/NightLedger-3.2.0-macOS-arm64.dmg)**　[版本说明与校验值](https://github.com/lxshwyan/NightLedger/releases/tag/v3.2.0)　[安装技能 ZIP](https://github.com/lxshwyan/NightLedger/releases/download/v3.2.0/install-nightledger.zip)
 
-**[下载眠迹 2.3.0 测试版（DMG）](https://github.com/lxshwyan/NightLedger/releases/download/v2.3.0/NightLedger-2.3.0-macOS-arm64.dmg)** · [版本说明与 SHA-256 校验值](https://github.com/lxshwyan/NightLedger/releases/tag/v2.3.0)
+适用于 **Apple 芯片（M 系列）和 macOS 14 及以上**。无需 Xcode。此测试版使用本地临时签名，未经 Apple 公证。若 macOS 拦截，请先确认来源，再参考 [Apple 说明](https://support.apple.com/zh-cn/102445)。
 
-适用于 **Apple 芯片（M 系列）、macOS 14 或更高版本**。打开 DMG，把「眠迹」拖到「应用程序」，无需安装 Xcode。本次未提供 Intel 安装包。
+## 让 AI 帮你安装
 
-**从 1.6.0 升级**请先退出眠迹，再把新版拖到原安装位置并替换。历史和设置保留在本机。从 2.3.0 起，在侧边栏选择「检查更新」即可查找新版，下载后会自动校验 SHA-256。安装仍由你确认并手动替换。
+复制下方整段到 WorkBuddy 或其他能操作这台 Mac 的 AI 助手。无需预装技能。助手可能需要你确认下载、安装或首次启动。
 
-此测试版仅使用本机 ad hoc 签名，未经 Apple 公证。macOS 首次打开时可能会拦截。请按自己的安全要求决定是否试用。详见 [Apple 的说明](https://support.apple.com/zh-cn/102445)。
+```text
+请在这台 Mac 上安装眠迹 NightLedger 3.2.0 测试版（构建 24）。先确认是 Apple 芯片和 macOS 14 以上（含 14）。已有眠迹就告诉我版本，别覆盖。
+请用浏览器下载 https://github.com/lxshwyan/NightLedger/releases/download/v3.2.0/NightLedger-3.2.0-macOS-arm64.dmg
+核对 SHA-256 为 6099522222c42049a753ba5f80ec82437d76b19aed2ca75bbe0afe4f059c8e84，不符就停止。只读挂载并检查签名完整性，复制到 ~/Applications/眠迹.app，推出镜像，核对版本并打开。保留系统安全检查，权限由我自己确认。
+```
+
+**想重复使用这个技能？** 下载上方的技能 ZIP，在 WorkBuddy 的「技能」中选择「添加技能 → 上传技能」，导入后新建对话并发送「帮我安装眠迹」。导入技能本身不会安装应用。[查看技能与脚本](skills/install-nightledger/SKILL.md) · [WorkBuddy 技能说明](https://www.codebuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/Skills-Market)
+
+## 手动安装或升级
+
+打开 DMG，将「眠迹」拖进「应用程序」。升级前先退出眠迹，替换原位置的应用，保留本机历史和设置。单独安装过的「眠迹 3 预览」使用独立数据目录。更新后若缩略图或分屏不可用，请检查系统设置中的录屏和辅助功能权限是否对应当前安装版本。
 
 ## 第一次使用
 
@@ -22,6 +32,8 @@
 - **合盖活动**列出日志里的应用、进程和电源请求。这些信息能提供排查线索，无法精确分摊每个应用的耗电。
 - **历史与对比**支持按日期筛选、分页、给记录加备注、两条记录并排查看，以及按合盖时的蓝牙或 UU 远程状态比较多晚的中位数。没有标记的夜晚不会被当成对照组。
 - **电池与自动化**提供电量提醒、电池健康信息、限时保持唤醒和按应用设置的唤醒规则。可选的合盖蓝牙和 Wi-Fi 规则只会尝试恢复由眠迹关闭的连接。蓝牙记录会区分主动恢复和开盖时已开启。
+- **任务管理**按应用或进程查看 CPU、内存和运行状态，支持搜索和退出应用。
+- **工具箱**提供窗口缩略图切换、分屏还原、自定义快捷键和性能提醒。剪贴板历史默认关闭，可按需开启。
 
 ## 从源码运行
 

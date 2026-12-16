@@ -13,7 +13,10 @@ struct FeatureGuide:View {
         }
     }
     private let items:[Item] = [
-        Item(5,"macwindow.on.rectangle","切换窗口和搜索应用","快捷操作 · 按窗口标题、拼音或名称查找，支持缩略图和全局快捷键。"),
+        Item(12,"macwindow.on.rectangle","窗口切换与分屏","左右分屏、居中、还原和跨屏。右键缩略图管理窗口。",0),
+        Item(12,"doc.on.clipboard","剪贴板历史","按需记录文字、图片和文件，搜索或收藏。",1),
+        Item(12,"cpu","性能监控与异常提醒","菜单栏显示 CPU、内存和网速，设置卡顿、占用和放电提醒。",2),
+        Item(12,"keyboard","自定义快捷键","录制分屏、任务管理和剪贴板的全局组合键。",3),
         Item(11,"cpu","查找占用高或卡住的应用","任务管理 · 搜名称、拼音或 PID，右键退出。开启「检测响应」可置顶可能卡住的应用。"),
         Item(9,"square.grid.2x2","选择场景模式","睡眠、通勤、办公、远程、省电和自定义，到期恢复。"),
         Item(10,"calendar","查看 30 天耗电日历","按日期寻找掉电偏快的夜晚。",0),
@@ -46,7 +49,7 @@ struct FeatureGuide:View {
                 .onSubmit {
                     if let first=results.first, !term.isEmpty {
                         dismiss()
-                        if first.page==10 {m.review(first.tab ?? 0)} else {m.navigate(first.page,rule:first.tab)}
+                        if first.page==12 {m.toolTab=first.tab ?? 0;m.navigate(12)} else if first.page==10 {m.review(first.tab ?? 0)} else {m.navigate(first.page,rule:first.tab)}
                     }
                 }
             ScrollView {
@@ -58,7 +61,7 @@ struct FeatureGuide:View {
                     ForEach(results) { item in
                         HomeLink(icon:item.icon,title:item.title,detail:item.text,color:accent) {
                             dismiss()
-                            if item.page==10 {m.review(item.tab ?? 0)} else {m.navigate(item.page,rule:item.tab)}
+                            if item.page==12 {m.toolTab=item.tab ?? 0;m.navigate(12)} else if item.page==10 {m.review(item.tab ?? 0)} else {m.navigate(item.page,rule:item.tab)}
                         }
                         Divider()
                     }

@@ -1,0 +1,4 @@
+interface:
+  display_name: "安装眠迹"
+  short_description: "检查 Mac 兼容性，校验安装包并安装眠迹 3.2 测试版"
+  default_prompt: "用 $install-nightledger 帮我在这台 Mac 上安装眠迹并核对版本。"

@@ -65,6 +65,9 @@ struct Home: View {
 
     private func shortcuts(_ report:Report?) -> some View {
         HStack(spacing:5) {
+            Shortcut(icon:"rectangle.split.2x1",title:"分屏",tint:accent,help:"排列应用窗口") {m.toolTab=0;m.navigate(12)}
+            Shortcut(icon:"doc.on.clipboard",title:"剪贴板",tint:positive,help:"查看本机剪贴板历史") {m.toolTab=1;m.navigate(12)}
+            Shortcut(icon:"gauge.with.dots.needle.67percent",title:"性能",tint:accent,help:"查看电脑状态和异常提醒") {m.toolTab=2;m.navigate(12)}
             if report != nil {
                 Shortcut(icon:"chart.bar",title:"活动排行",tint:accent,help:"查看近 30 天反复出现的进程") {m.review(1)}
             }

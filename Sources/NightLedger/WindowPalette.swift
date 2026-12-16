@@ -27,7 +27,7 @@ struct WindowPalette:View {
                 if picker.loading { ProgressView("正在查找窗口…").controlSize(.small) }
                 else if picker.results.isEmpty {
                     ContentUnavailableView("没有匹配项",systemImage:"rectangle.on.rectangle.slash",
-                                           description:Text(picker.query.isEmpty ? "可在快捷操作中调整排除列表。":"换个名字或试试拼音首字母。"))
+                                           description:Text(picker.query.isEmpty ? "可在工具箱中调整排除列表。":"换个名字或试试拼音首字母。"))
                 } else {
                     windowGrid
                 }
@@ -38,9 +38,11 @@ struct WindowPalette:View {
                 else {
                     Text("Tab  下一个").fontWeight(.medium)
                     Text("⇧ Tab  上一个")
-                    Text("↩  切换")
+                    Text("↩  切换").lineLimit(1)
                 }
                 Spacer(minLength:4)
+                Button{picker.openMenu()}label:{Label("管理",systemImage:"ellipsis.circle")}
+                    .buttonStyle(.link).help("管理所选窗口，也可右键点击窗口").disabled(picker.selected==nil)
                 Button{picker.inspectSelected()}label:{Label("任务管理",systemImage:"cpu")}
                     .buttonStyle(.link).help("查看所选应用的 CPU 和内存").disabled(picker.selected==nil)
             }.font(.callout).foregroundStyle(quiet).padding(.horizontal,18).frame(height:44)
@@ -60,6 +62,8 @@ struct WindowPalette:View {
                             .onHover { inside in
                                 if inside {hover=item.id} else if hover==item.id {hover=nil}
                             }
+                             .background(WindowAnchor(itemID:item.id))
+                            .accessibilityAction(named:"管理窗口"){picker.performMenu(item)}
                             .accessibilityLabel(item.name+" "+item.title)
                             .accessibilityAddTraits(picker.selected?.id == item.id ? .isSelected:[])
                             .id(item.id)

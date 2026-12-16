@@ -65,6 +65,7 @@ final class Model: ObservableObject {
     @Published var activeScene: ActiveScene?
     @Published var sceneError:String?
     @Published var sceneChoice:SceneKind = .sleep
+    @Published var toolTab=0
     @Published var reviewTab=0
     @Published var nightIndex=NightIndex([])
     @Published var missedSignals=UserDefaults.standard.array(forKey:"review.missed") as? [Date] ?? []

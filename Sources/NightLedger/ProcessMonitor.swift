@@ -80,7 +80,7 @@ final class ProcessMonitor: ObservableObject {
     private var icons=[ProcessIdentity:NSImage]()
     private var feedback:Task<Void,Never>?
 
-    private func applications() -> [ProcessApp] {
+    static func applications() -> [ProcessApp] {
         NSWorkspace.shared.runningApplications.compactMap { app in
             guard !app.isTerminated, app.activationPolicy != .prohibited,
                   let name=app.localizedName, let url=app.bundleURL, url.pathExtension=="app",
@@ -140,7 +140,7 @@ final class ProcessMonitor: ObservableObject {
     func run() async {
         var previous=[Int32:ProcessSample]()
         while !Task.isCancelled {
-            let apps=applications(), last=previous
+            let apps=Self.applications(), last=previous
             let value=await Task.detached(priority:.utility) {LocalProcesses.read(apps:apps,previous:last)}.value
             guard !Task.isCancelled else {return}
             unavailable=value == nil

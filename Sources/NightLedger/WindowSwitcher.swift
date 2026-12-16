@@ -29,9 +29,12 @@ private final class SwitchPanel:NSPanel {
     override var canBecomeMain:Bool {false}
     override func resignKey() {
         super.resignKey()
-        if isVisible {WindowSwitcher.shared.dismiss()}
+        if isVisible && !WindowSwitcher.shared.trackingMenu {WindowSwitcher.shared.dismiss()}
     }
     override func sendEvent(_ event:NSEvent) {
+        if event.type == .rightMouseDown || (event.type == .leftMouseDown && event.modifierFlags.contains(.control)) {
+            if WindowSwitcher.shared.openMenu(point:event.locationInWindow) {return}
+        }
         if event.type == .keyDown, (firstResponder as? NSTextView)?.hasMarkedText() != true {
             let picker=WindowSwitcher.shared
             switch event.keyCode {
@@ -195,6 +198,35 @@ final class WindowSwitcher:ObservableObject {
         }
     }
 
+    var trackingMenu=false
+    let anchors=NSHashTable<TargetAnchor>.weakObjects()
+    @discardableResult func openMenu(point:NSPoint?=nil)->Bool {
+        guard let panel,!trackingMenu else {return false}
+        let item:WindowTarget?
+        if let point {
+            guard let anchor=anchors.allObjects.first(where:{$0.window===panel && $0.visibleRect.contains($0.convert(point,from:nil))}) else {return false}
+            item=results.first{$0.id==anchor.itemID}
+        } else {item=selected}
+        guard let item else {return false}
+        holdForMenu()
+        trackingMenu=true
+        let location=panel.convertPoint(toScreen:point ?? NSPoint(x:panel.frame.width-150,y:42))
+        let menu=actionsMenu(for:item)
+        let level=panel.level
+        panel.level = .floating
+        menu.popUp(positioning:nil,at:location,in:nil)
+        trackingMenu=false
+        if self.panel===panel {
+            panel.level=level
+            if !panel.isKeyWindow {dismiss()}
+        }
+        return true
+    }
+    func holdForMenu() {
+        releaseWatch?.invalidate()
+        releaseWatch=nil
+        released=false
+    }
     private func releaseOption() {
         releaseWatch?.invalidate(); releaseWatch=nil
         guard query.isEmpty && marked == nil else {return}

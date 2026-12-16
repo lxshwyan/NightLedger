@@ -49,6 +49,7 @@ struct Dashboard:View {
                 Label("睡眠分析",systemImage:"chart.xyaxis.line").tag(0)
                 Label("深度分析",systemImage:"calendar").tag(10)
                 Label("任务管理",systemImage:"cpu").tag(11)
+                Label("工具箱",systemImage:"shippingbox").tag(12)
                 Label("场景模式",systemImage:"square.grid.2x2").tag(9)
                 Label("合盖检查",systemImage:"checklist").tag(7)
                 Label("电池与提醒",systemImage:"battery.75percent").tag(3)
@@ -93,7 +94,7 @@ struct Dashboard:View {
                     Text("睡眠周报").tag(6)
                 }.labelsHidden().pickerStyle(.segmented).fixedSize()
             } else {
-                Text([8:"今日概览",11:"任务管理",9:"场景模式",10:"深度分析",2:"自动化规则",3:"电池与提醒",5:"快捷操作",7:"合盖检查"][m.page] ?? "眠迹")
+                Text([8:"今日概览",11:"任务管理",12:"工具箱",9:"场景模式",10:"深度分析",2:"自动化规则",3:"电池与提醒",5:"快捷操作",7:"合盖检查"][m.page] ?? "眠迹")
                     .font(.system(size:22,weight:.semibold))
                 if m.page==8 {
                     Text(stamp(Date(),"M月d日  EEEE")).font(.callout).foregroundStyle(quiet)
@@ -101,6 +102,7 @@ struct Dashboard:View {
             }
             Spacer(minLength:0)
             if m.page==11 {
+                Button{m.toolTab=2;m.navigate(12)}label:{Label("异常提醒",systemImage:"bell")}
                 Button{NSWorkspace.shared.open(URL(fileURLWithPath:"/System/Applications/Utilities/Activity Monitor.app"))}label:{
                     Label("活动监视器",systemImage:"arrow.up.forward.app")
                 }.help("打开系统活动监视器，查看所有用户的进程")
@@ -131,7 +133,8 @@ struct Dashboard:View {
                     Label("主版本运行中，预览版暂停合盖控制。",systemImage:"info.circle").hint().padding(.top,9)
                 }
                 if m.page != 9 {SceneBanner(m:m).padding(.horizontal,30)}
-                if m.page == 11 {ProcessView(model:m).id(m.taskSearch)}
+                if m.page == 12 {Toolbox(model:m)}
+                else if m.page == 11 {ProcessView(model:m).id(m.taskSearch)}
                 else if m.page == 10 {ReviewPage(m:m)}
                 else if m.page == 9 {ScenePage(m:m,q:m.quick)}
                 else if m.page == 8 { Home(m:m,battery:m.battery) }

@@ -26,13 +26,13 @@ struct WindowTarget: Identifiable {
 }
 
 enum WindowCatalog {
-    private static func value(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
+    static func value(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
         var result: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element,key as CFString,&result) == .success else { return nil }
         return result
     }
 
-    private static func bounds(_ element: AXUIElement) -> CGRect? {
+    static func bounds(_ element: AXUIElement) -> CGRect? {
         guard let pos=value(element,kAXPositionAttribute), let size=value(element,kAXSizeAttribute),
               CFGetTypeID(pos)==AXValueGetTypeID(), CFGetTypeID(size)==AXValueGetTypeID() else {return nil}
         var p=CGPoint.zero, s=CGSize.zero

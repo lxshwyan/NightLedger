@@ -1,0 +1,143 @@
+import XCTest
+import LedgerCore
+
+final class ToolPolicyTests:XCTestCase {
+    let area=CGRect(x:-1401,y:-951,width:1401,height:901)
+    let window=CGRect(x:90,y:100,width:400,height:310)
+    func testPlacementMovesBeforeGrowingAndVerifiesTheResult() throws {
+        let screen=CGRect(x:0,y:38,width:1800,height:1056)
+        let start=CGRect(x:110,y:606,width:520,height:352)
+        let half=try XCTUnwrap(Tile.left.frame(current:start,area:screen))
+        var plan=WindowPlacement(frame:half,area:screen)
+        XCTAssertEqual(plan.next(observed:start),.move(half.origin))
+        XCTAssertEqual(plan.next(observed:CGRect(origin:half.origin,size:start.size)),.resize(half.size))
+        XCTAssertEqual(plan.next(observed:CGRect(x:0,y:38,width:900,height:488)),.resize(half.size))
+        XCTAssertEqual(plan.next(observed:half),.done)
+    }
+    func testPlacementRepositionsAfterShrinkingAndRestores() throws {
+        let small=try XCTUnwrap(Tile.bottomRight.frame(current:area,area:area))
+        var plan=WindowPlacement(frame:small,area:area)
+        XCTAssertEqual(plan.next(observed:area),.resize(small.size))
+        XCTAssertEqual(plan.next(observed:CGRect(origin:area.origin,size:small.size)),.move(small.origin))
+        XCTAssertEqual(plan.next(observed:small),.done)
+        var restore=WindowPlacement(frame:area,area:nil)
+        XCTAssertEqual(restore.next(observed:small),.move(area.origin))
+        XCTAssertEqual(restore.next(observed:CGRect(origin:area.origin,size:small.size)),.resize(area.size))
+        XCTAssertEqual(restore.next(observed:area),.done)
+    }
+    func testPlacementCapsRetriesAndKeepsOversizedWindowReachable() throws {
+        let right=try XCTUnwrap(Tile.right.frame(current:area,area:area))
+        var plan=WindowPlacement(frame:right,area:area)
+        let wide=CGRect(origin:right.origin,size:CGSize(width:900,height:right.height))
+        XCTAssertEqual(plan.next(observed:wide),.resize(right.size))
+        XCTAssertEqual(plan.next(observed:wide),.resize(right.size))
+        let edge=CGPoint(x:area.maxX-wide.width,y:right.minY)
+        XCTAssertEqual(plan.next(observed:wide),.move(edge))
+        XCTAssertEqual(plan.next(observed:CGRect(origin:edge,size:wide.size)),.sizeLimited)
+        var blocked=WindowPlacement(frame:right,area:area)
+        let stuck=CGRect(origin:area.origin,size:right.size)
+        for _ in 0..<3 {XCTAssertEqual(blocked.next(observed:stuck),.move(right.origin))}
+        XCTAssertEqual(blocked.next(observed:stuck),.moveLimited)
+    }
+    func testReportedTargetDoesNotInterruptPresentationAnimation() {
+        var samples=PlacementSamples()
+        for _ in 0..<7 {XCTAssertFalse(samples.settled(area,reached:true))}
+        XCTAssertTrue(samples.settled(area,reached:true))
+    }
+    func testTransientFrameAndLongAnimationAreNotTreatedAsFinal() {
+        var samples=PlacementSamples()
+        XCTAssertFalse(samples.settled(area,reached:true))
+        for i in 1...12 {
+            XCTAssertFalse(samples.settled(area.offsetBy(dx:CGFloat(i),dy:0),reached:false))
+        }
+        XCTAssertFalse(samples.settled(area,reached:true))
+        XCTAssertTrue(samples.settled(area,reached:true))
+        for _ in 0..<4 {XCTAssertFalse(samples.settled(window,reached:false))}
+        XCTAssertTrue(samples.settled(window,reached:false))
+    }
+    func testAdjacentHalvesFillOddScreen() throws {
+        let left=try XCTUnwrap(Tile.left.frame(current:window,area:area))
+        let right=try XCTUnwrap(Tile.right.frame(current:window,area:area))
+        XCTAssertEqual(left.maxX,right.minX)
+        XCTAssertEqual(left.union(right),area)
+    }
+    func testQuartersCoverWorkAreaWithoutOverlap() throws {
+        let tiles=try [Tile.topLeft,.topRight,.bottomLeft,.bottomRight].map{try XCTUnwrap($0.frame(current:window,area:area))}
+        XCTAssertEqual(tiles.reduce(0){$0+$1.width*$1.height},area.width*area.height)
+        XCTAssertTrue(tiles.allSatisfy(area.contains))
+        XCTAssertEqual(tiles[0].maxY,tiles[2].minY)
+        XCTAssertEqual(tiles[1].maxX,area.maxX)
+    }
+    func testResizeAndRestore() {
+        XCTAssertEqual(Tile.maximize.frame(current:window,area:area),area)
+        XCTAssertNil(Tile.restore.frame(current:window,area:area))
+        XCTAssertEqual(Tile.restore.frame(current:area,area:area,previous:window),window)
+        XCTAssertNil(Tile.center.frame(current:area,area:.zero))
+        XCTAssertEqual(Tile.next.frame(current:area,area:window),window)
+        XCTAssertEqual(Tile.center.frame(current:window,area:area)?.size,window.size)
+    }
+    func testClipboardSensitiveAndUnidentifiedSources() {
+        for id in ["com.agilebits.onepassword7","com.bitwarden.desktop","com.apple.Passwords","com.apple.KeychainAccess"] {
+            XCTAssertFalse(Clip.allowed(bundle:id,types:["public.text"]))
+        }
+        XCTAssertFalse(Clip.allowed(bundle:nil,types:[]))
+        for flag in ["org.nspasteboard.ConcealedType","org.nspasteboard.TransientType","org.nspasteboard.AutoGeneratedType","com.apple.is-remote-clipboard"] {
+            XCTAssertFalse(Clip.allowed(bundle:"test",types:[flag]))
+        }
+        XCTAssertTrue(Clip.allowed(bundle:"com.apple.TextEdit",types:["public.utf8-plain-text"]))
+    }
+    func testHistoryExpiryAndStars() {
+        let now=Date()
+        let old=Clip(.text,text:"old",at:now.addingTimeInterval(-86400))
+        var star=old;star.starred=true
+        let fresh=Clip(.text,text:"new",at:now)
+        XCTAssertEqual(Clip.filtered([fresh,old],days:1,now:now),[fresh])
+        XCTAssertEqual(Clip.filtered([fresh,star],days:1,now:now),[fresh,star])
+        XCTAssertEqual(Clip.filtered([fresh,star],days:1,now:now,limit:1),[star])
+    }
+    func testHistoryCapacityAndFormat() throws {
+        let list=[Clip(.image,text:"图片",data:Data(repeating:2,count:1000)),Clip(.text,text:"abc"),Clip(.files,text:"a",urls:[URL(fileURLWithPath:"/tmp/sample")])]
+        XCTAssertEqual(Clip.filtered(list,days:7,now:Date(),maxBytes:3),[list[1]])
+        XCTAssertTrue(list[1].matches(Clip(.text,text:"abc")))
+        XCTAssertFalse(list[1].matches(Clip(.text,text:"abc",data:Data([2]))))
+        let encoded=try PropertyListEncoder().encode(list)
+        XCTAssertEqual(try PropertyListDecoder().decode([Clip].self,from:encoded),list)
+    }
+    func testAlertMustBeContinuousAndCooledDown() {
+        var gate=AlertGate()
+        let base=Date()
+        func step(_ n:Double,_ state:Bool=true)->[String] {
+            gate.check(state ? ["a":"high"]:[:],at:base.addingTimeInterval(n),delay:10,maximumGap:12)
+        }
+        XCTAssertEqual(step(0),[])
+        XCTAssertEqual(step(5,false),[])
+        XCTAssertEqual(step(10),[])
+        XCTAssertEqual(step(20),["high"])
+        XCTAssertEqual(step(30),[])
+        XCTAssertEqual(step(1819),[])
+        XCTAssertEqual(step(1829),["high"])
+    }
+    func testSleepGapDoesNotCountAsHighUsage() {
+        var gate=AlertGate()
+        let now=Date()
+        for t in [0.0,9,1000,1009] {
+            XCTAssertTrue(gate.check(["1":"hang"],at:now.addingTimeInterval(t),delay:15,maximumGap:10).isEmpty)
+        }
+        XCTAssertTrue(gate.check(["2":"new"],at:now.addingTimeInterval(1012),delay:15,maximumGap:10).isEmpty)
+    }
+    func testCPUAndRatesWithInterfaceChanges() {
+        let a=Counters(ticks:100,idle:10,net:["en0":[1000,90],"en9":[500,400]],time:10)
+        let b=Counters(ticks:200,idle:80,net:["en0":[1200,490],"en2":[900,700]],time:12)
+        XCTAssertEqual(b.cpu(from:a) ?? 0,30,accuracy:0.01)
+        XCTAssertEqual(b.speed(from:a,index:0),100)
+        XCTAssertEqual(b.speed(from:a,index:1),200)
+        XCTAssertNil(a.cpu(from:b));XCTAssertNil(a.speed(from:b,index:0))
+    }
+    func testNetworkWrapAndReset() {
+        let a=Counters(ticks:0,idle:0,net:["en0":[UInt32.max-1,1000]],time:1)
+        let b=Counters(ticks:0,idle:0,net:["en0":[2,1]],time:2)
+        XCTAssertEqual(b.speed(from:a,index:0),4)
+        XCTAssertNil(b.speed(from:a,index:1))
+        XCTAssertNil(b.cpu(from:a))
+    }
+}

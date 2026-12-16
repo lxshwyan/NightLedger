@@ -49,6 +49,7 @@ struct ControlCenter:View {
                     ProgressView(value:Double(battery.reading?.percent ?? 0),total:100).tint(peach)
                 }.padding(15).foregroundStyle(.white).background(sky,in:RoundedRectangle(cornerRadius:12))
             }.buttonStyle(.plain)
+            MenuVitals {m.toolTab=2;go(12)}
             if let r=m.featured {
                 Button{go(0)}label:{
                     HStack {
@@ -129,6 +130,7 @@ struct ControlCenter:View {
             if let error=q.issue {Text(error).font(.caption).foregroundStyle(caution)}
             Divider()
             HStack {
+                Button("工具箱"){go(12)}
                 Button("合盖检查"){go(7)}
                 Button("规则报告"){m.reviewTab=2;go(10)}
                 Spacer()

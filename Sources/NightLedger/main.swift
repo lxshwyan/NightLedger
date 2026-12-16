@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import LedgerCore
 
-final class Delegate:NSObject,NSApplicationDelegate {
+final class Delegate:NSObject,NSApplicationDelegate,NSPopoverDelegate {
     let model=Model()
     private let controls=NSPopover()
     private var shortcuts:NSMenu?
@@ -15,6 +15,7 @@ final class Delegate:NSObject,NSApplicationDelegate {
         }
         if controls.isShown {controls.performClose(nil);return}
         model.expireScene()
+        controls.delegate=self
         controls.behavior = .transient
         controls.contentViewController=NSHostingController(rootView:ControlCenter(m:model,battery:model.battery,q:model.quick,wifi:model.wifi,switchWindow:{[weak self] in
             self?.controls.performClose(nil)
@@ -27,11 +28,23 @@ final class Delegate:NSObject,NSApplicationDelegate {
         })
         controls.show(relativeTo:button.bounds,of:button,preferredEdge:.minY)
     }
+    @MainActor func popoverDidClose(_ notification:Notification){
+        Vitals.shared.observe("menu",false)
+    }
     var window:NSWindow!, item:NSStatusItem!
     private var observers=[NSObjectProtocol]()
     private var pending:DispatchWorkItem?
     private var slept = false
     private var historyCommands:Any?
+    @MainActor private func renderMenu(){
+        let b=model.battery
+        let pct=b.reading.map{"\($0.percent)%"} ?? ""
+        let text=[b.showPercent ? pct:"",Vitals.shared.menuText].filter{!$0.isEmpty}.joined(separator:"  ")
+        item.length=text.isEmpty ? NSStatusItem.squareLength:NSStatusItem.variableLength
+        item.button?.title=text.isEmpty ? "" : " "+text
+        item.button?.imagePosition = .imageLeft
+        item.button?.toolTip = "眠迹"+(pct.isEmpty ? "" : " · "+pct+" · "+(b.reading?.state ?? ""))
+    }
     func applicationDidFinishLaunching(_ notification:Notification){
         installMainMenu()
         let host=NSHostingView(rootView:Dashboard(m:model))
@@ -49,7 +62,7 @@ final class Delegate:NSObject,NSApplicationDelegate {
             summary?.title="上次合盖 · "+delta+" · 唤醒 \(r.wakes.count) 次"
             summary?.toolTip=stamp(r.start,"M/d HH:mm")+" – "+stamp(r.end,"M/d HH:mm")+"，点按查看报告"
         }
-        for (title,action,key) in [("今日概览",#selector(showHome),""),("切换窗口",#selector(switchWindow),""),("任务管理",#selector(showTasks),""),("查看睡眠报告",#selector(showReport),""),("合盖检查…",#selector(showCheck),""),("查看合盖活动",#selector(showActivity),""),("睡眠周报",#selector(showWeek),""),("电池与提醒…",#selector(showBattery),""),("应用唤醒规则…",#selector(showAppRule),""),("蓝牙规则…",#selector(showRule),""),("快捷操作…",#selector(showQuick),""),("关闭显示器",#selector(displayOff),""),("限时保持唤醒",#selector(toggleAwake),""),("退出眠迹",#selector(quit),"q")]{
+        for (title,action,key) in [("今日概览",#selector(showHome),""),("切换窗口",#selector(switchWindow),""),("任务管理",#selector(showTasks),""),("查看睡眠报告",#selector(showReport),""),("合盖检查…",#selector(showCheck),""),("查看合盖活动",#selector(showActivity),""),("睡眠周报",#selector(showWeek),""),("电池与提醒…",#selector(showBattery),""),("应用唤醒规则…",#selector(showAppRule),""),("蓝牙规则…",#selector(showRule),""),("工具箱…",#selector(showTools),""),("剪贴板历史",#selector(showClipboard),""),("快捷操作…",#selector(showQuick),""),("关闭显示器",#selector(displayOff),""),("限时保持唤醒",#selector(toggleAwake),""),("退出眠迹",#selector(quit),"q")]{
             if ["电池与提醒…","关闭显示器","退出眠迹"].contains(title) {menu.addItem(.separator())};let i=menu.addItem(withTitle:title,action:action,keyEquivalent:key);i.target=self
         };shortcuts=menu
         item.button?.target=self
@@ -68,11 +81,11 @@ final class Delegate:NSObject,NSApplicationDelegate {
         }
         model.appAwake.start()
         let center=NSWorkspace.shared.notificationCenter
-        observers.append(center.addObserver(forName:NSWorkspace.screensDidSleepNotification,object:nil,queue:.main){[weak self] _ in MainActor.assumeIsolated {WindowSwitcher.shared.dismiss()};self?.model.screenSlept()})
-        observers.append(center.addObserver(forName:NSWorkspace.willSleepNotification,object:nil,queue:.main){[weak self] _ in MainActor.assumeIsolated {WindowSwitcher.shared.dismiss()}; self?.slept=true; self?.model.appAwake.sleep(true); self?.model.quick.stop(); self?.model.sleep()})
+        observers.append(center.addObserver(forName:NSWorkspace.screensDidSleepNotification,object:nil,queue:.main){[weak self] _ in MainActor.assumeIsolated {WindowSwitcher.shared.dismiss();ClipboardHistory.shared.dismiss()};self?.model.screenSlept()})
+        observers.append(center.addObserver(forName:NSWorkspace.willSleepNotification,object:nil,queue:.main){[weak self] _ in MainActor.assumeIsolated {WindowSwitcher.shared.dismiss();Vitals.shared.sleep(true);ClipboardHistory.shared.dismiss()};self?.slept=true; self?.model.appAwake.sleep(true); self?.model.quick.stop(); self?.model.sleep()})
         for name in [NSWorkspace.didWakeNotification,NSWorkspace.screensDidWakeNotification,NSWorkspace.sessionDidBecomeActiveNotification] {
             observers.append(center.addObserver(forName:name,object:nil,queue:.main){[weak self] _ in
-                guard let self else{return}; if Hardware.closed != true { self.model.appAwake.sleep(false) }; self.model.wake()
+                guard let self else{return}; if Hardware.closed != true { self.model.appAwake.sleep(false);MainActor.assumeIsolated {Vitals.shared.sleep(false)} }; self.model.wake()
                 self.pending?.cancel()
                 let work=DispatchWorkItem{[weak self] in
                     guard let self, Hardware.closed == false else {return}; self.model.restore(); self.model.battery.update(); if self.slept {self.slept=false; self.model.refresh(wake:Date())}
@@ -85,11 +98,7 @@ final class Delegate:NSObject,NSApplicationDelegate {
             self.model.quick.powerChanged(b.reading?.external)
             self.model.appAwake.power(b.reading?.external)
             self.model.buildRule.power(b.reading?.external)
-            let pct=b.reading.map{"\($0.percent)%"} ?? ""
-            self.item.length = b.showPercent && !pct.isEmpty ? NSStatusItem.variableLength:NSStatusItem.squareLength
-            self.item.button?.title = b.showPercent && !pct.isEmpty ? " "+pct : ""
-            self.item.button?.imagePosition = .imageLeft
-            self.item.button?.toolTip = "眠迹"+(pct.isEmpty ? "" : " · "+pct+" · "+(b.reading?.state ?? ""))
+            self.renderMenu()
         }
         for event in [NSWindow.didChangeOcclusionStateNotification, NSWindow.didMiniaturizeNotification,
                       NSWindow.didDeminiaturizeNotification, NSWindow.willCloseNotification] {
@@ -98,7 +107,15 @@ final class Delegate:NSObject,NSApplicationDelegate {
                 self.model.taskWindowVisible = note.name != NSWindow.willCloseNotification && self.window.occlusionState.contains(.visible) && !self.window.isMiniaturized
             })
         }
+        Vitals.shared.battery=model.battery
+        Vitals.shared.updateMenu={ [weak self] in self?.renderMenu() }
         model.battery.start()
+        Vitals.shared.restart()
+        WindowLayout.shared.start()
+        ClipboardHistory.shared.start()
+        ToolKeys.shared.navigate={ [weak self] page in self?.model.navigate(page);self?.show() }
+        ToolKeys.shared.start()
+        if CommandLine.arguments.contains("--tools") {model.page=12}
         if CommandLine.arguments.contains("--tasks") {model.page=11}
         if CommandLine.arguments.contains("--battery") {model.page=3}
         if CommandLine.arguments.contains("--activity") {model.page=4}
@@ -159,7 +176,8 @@ final class Delegate:NSObject,NSApplicationDelegate {
         let toggle=view.addItem(withTitle:"切换侧边栏",action:#selector(toggleSidebar),keyEquivalent:"s")
         toggle.target=self; toggle.keyEquivalentModifierMask=[.control,.command]
         view.addItem(withTitle:"刷新睡眠记录",action:#selector(reloadSleep),keyEquivalent:"r").target=self
-        view.addItem(withTitle:"睡眠周报",action:#selector(showWeek),keyEquivalent:"7").target=self
+        view.addItem(withTitle:"工具箱",action:#selector(showTools),keyEquivalent:"9").target=self
+        view.addItem(withTitle:"睡眠周报",action:#selector(showWeek),keyEquivalent:"").target=self
         let windows=submenu("窗口")
         windows.addItem(withTitle:"切换窗口",action:#selector(switchWindow),keyEquivalent:"8").target=self
         let open=windows.addItem(withTitle:"显示主窗口",action:#selector(openMainWindow),keyEquivalent:"");open.target=self
@@ -188,11 +206,16 @@ final class Delegate:NSObject,NSApplicationDelegate {
     @objc func showBattery(){model.page=3;show()}
     @objc func showActivity(){model.trendReturn=false;model.historyReturn=false;model.page=4;model.selected=nil;show()}
     @objc func showTasks(){model.navigate(11);show()}
+    @objc func showTools(){model.navigate(12);show()}
+    @MainActor @objc func showClipboard(){
+        if ClipboardHistory.shared.enabled {ClipboardHistory.shared.show()}
+        else {model.toolTab=1;showTools()}
+    }
     @objc func showQuick(){model.page=5;show()}
     @objc func displayOff(){model.quick.sleepDisplay()}
     @objc func toggleAwake(){if model.quick.until != nil {model.quick.stop();model.quick.refreshList()}else{model.quick.start()};if model.quick.issue != nil{showQuick()}}
     @objc func quit(){NSApp.terminate(nil)}
-    func applicationWillTerminate(_ n:Notification){if let historyCommands {NSEvent.removeMonitor(historyCommands)};pending?.cancel();model.appAwake.shutdown();model.quick.stop();model.battery.stop();model.restore();model.buildRule.sleep(true);model.finishWrites();for o in observers{NSWorkspace.shared.notificationCenter.removeObserver(o)}}
+    func applicationWillTerminate(_ n:Notification){ClipboardHistory.shared.finish();if let historyCommands {NSEvent.removeMonitor(historyCommands)};pending?.cancel();model.appAwake.shutdown();model.quick.stop();model.battery.stop();model.restore();model.buildRule.sleep(true);model.finishWrites();for o in observers{NSWorkspace.shared.notificationCenter.removeObserver(o)}}
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool{show();return true}
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool{false}
 }

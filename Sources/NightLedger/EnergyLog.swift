@@ -24,7 +24,7 @@ final class EnergyLog: ObservableObject {
         prefs.set(try? JSONEncoder().encode(health), forKey:"energy.health")
     }
 
-    private static func power() -> Double? {
+    static func power(discharge:Bool=false) -> Double? {
         let service = IOServiceGetMatchingService(kIOMainPortDefault,IOServiceMatching("AppleSmartBattery"))
         guard service != 0 else { return nil }
         defer { IOObjectRelease(service) }
@@ -33,7 +33,7 @@ final class EnergyLog: ObservableObject {
             return (raw as? NSNumber)?.int64Value
         }
         guard let voltage = number("Voltage"), let current = number("InstantAmperage") ?? number("Amperage") else { return nil }
-        return ChargingRecord.power(millivolts:voltage,milliamps:current)
+        return ChargingRecord.power(millivolts:voltage,milliamps:discharge ? (current < 0 && current >= -20000 ? -current:0):current)
     }
 
     func update(_ reading: BatteryReading?) {
