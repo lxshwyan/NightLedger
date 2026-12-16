@@ -25,6 +25,7 @@ struct SnapshotLine: View {
 struct CheckView: View {
     @ObservedObject var log: EnvironmentLog
     @ObservedObject var q: QuickActions
+    let locate:(String)->Void
     @State private var apps = [NSRunningApplication]()
     @State private var usb: [String]?
     @State private var showAll = false
@@ -56,7 +57,12 @@ struct CheckView: View {
                         ForEach(q.items) { item in
                             HStack {
                                 Image(systemName:item.type=="PreventUserIdleDisplaySleep" ? "display":"moon.zzz").foregroundStyle(accent)
-                                Text(processTitle(item.process)).fontWeight(.medium).lineLimit(1)
+                                Button{locate(item.process)}label:{
+                                    HStack(spacing:4){
+                                        Text(processTitle(item.process)).fontWeight(.medium).lineLimit(1)
+                                        Image(systemName:"arrow.up.right").font(.caption)
+                                    }
+                                }.buttonStyle(.link).help("在任务管理里查找同名进程")
                                 Spacer()
                                 Text(item.type == "PreventSystemSleep" ? "阻止系统睡眠" : item.type == "PreventUserIdleDisplaySleep" ? "保持屏幕唤醒" : "阻止闲置睡眠").foregroundStyle(quiet)
                                 Text(item.elapsed).monospacedDigit().frame(width:76,alignment:.trailing)

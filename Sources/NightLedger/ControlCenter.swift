@@ -32,6 +32,8 @@ struct ControlCenter:View {
                 LunarMark(size:23)
                 Text("眠迹").font(.headline)
                 Spacer()
+                Button("任务管理"){go(11)}.buttonStyle(.link)
+                Divider().frame(height:12)
                 Button("打开首页"){go(8)}.buttonStyle(.link)
             }
             Button{go(3)} label:{

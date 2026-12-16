@@ -46,7 +46,7 @@ final class Delegate:NSObject,NSApplicationDelegate {
             summary?.title="上次合盖 · "+delta+" · 唤醒 \(r.wakes.count) 次"
             summary?.toolTip=stamp(r.start,"M/d HH:mm")+" – "+stamp(r.end,"M/d HH:mm")+"，点按查看报告"
         }
-        for (title,action,key) in [("今日概览",#selector(showHome),""),("查看睡眠报告",#selector(showReport),""),("合盖检查…",#selector(showCheck),""),("查看合盖活动",#selector(showActivity),""),("睡眠周报",#selector(showWeek),""),("电池与提醒…",#selector(showBattery),""),("应用唤醒规则…",#selector(showAppRule),""),("蓝牙规则…",#selector(showRule),""),("快捷操作…",#selector(showQuick),""),("关闭显示器",#selector(displayOff),""),("限时保持唤醒",#selector(toggleAwake),""),("退出眠迹",#selector(quit),"q")]{
+        for (title,action,key) in [("今日概览",#selector(showHome),""),("任务管理",#selector(showTasks),""),("查看睡眠报告",#selector(showReport),""),("合盖检查…",#selector(showCheck),""),("查看合盖活动",#selector(showActivity),""),("睡眠周报",#selector(showWeek),""),("电池与提醒…",#selector(showBattery),""),("应用唤醒规则…",#selector(showAppRule),""),("蓝牙规则…",#selector(showRule),""),("快捷操作…",#selector(showQuick),""),("关闭显示器",#selector(displayOff),""),("限时保持唤醒",#selector(toggleAwake),""),("退出眠迹",#selector(quit),"q")]{
             if ["电池与提醒…","关闭显示器","退出眠迹"].contains(title) {menu.addItem(.separator())};let i=menu.addItem(withTitle:title,action:action,keyEquivalent:key);i.target=self
         };shortcuts=menu
         item.button?.target=self
@@ -88,7 +88,15 @@ final class Delegate:NSObject,NSApplicationDelegate {
             self.item.button?.imagePosition = .imageLeft
             self.item.button?.toolTip = "眠迹"+(pct.isEmpty ? "" : " · "+pct+" · "+(b.reading?.state ?? ""))
         }
+        for event in [NSWindow.didChangeOcclusionStateNotification, NSWindow.didMiniaturizeNotification,
+                      NSWindow.didDeminiaturizeNotification, NSWindow.willCloseNotification] {
+            observers.append(NotificationCenter.default.addObserver(forName:event,object:window,queue:.main){[weak self] note in
+                guard let self else{return}
+                self.model.taskWindowVisible = note.name != NSWindow.willCloseNotification && self.window.occlusionState.contains(.visible) && !self.window.isMiniaturized
+            })
+        }
         model.battery.start()
+        if CommandLine.arguments.contains("--tasks") {model.page=11}
         if CommandLine.arguments.contains("--battery") {model.page=3}
         if CommandLine.arguments.contains("--activity") {model.page=4}
         if CommandLine.arguments.contains("--quick") {model.page=5}
@@ -132,7 +140,7 @@ final class Delegate:NSObject,NSApplicationDelegate {
             edit.addItem(withTitle:title,action:Selector(action),keyEquivalent:key)
         }
         let view=submenu("显示")
-        for (title,action,key) in [("今日概览",#selector(showHome),"1"),("睡眠分析",#selector(showReport),"2"),("合盖检查",#selector(showCheck),"3"),("电池与提醒",#selector(showBattery),"4"),("自动化规则",#selector(showAppRule),"5"),("快捷操作",#selector(showQuick),"6"),("功能指南",#selector(showGuide),"/")] {
+        for (title,action,key) in [("今日概览",#selector(showHome),"1"),("睡眠分析",#selector(showReport),"2"),("合盖检查",#selector(showCheck),"3"),("电池与提醒",#selector(showBattery),"4"),("自动化规则",#selector(showAppRule),"5"),("快捷操作",#selector(showQuick),"6"),("任务管理",#selector(showTasks),"7"),("功能指南",#selector(showGuide),"/")] {
             view.addItem(withTitle:title,action:action,keyEquivalent:key).target=self
         }
         view.addItem(.separator())
@@ -150,6 +158,7 @@ final class Delegate:NSObject,NSApplicationDelegate {
     func show(){
         if window.isMiniaturized {window.deminiaturize(nil)}
         NSApp.activate();window.makeKeyAndOrderFront(nil)
+        model.taskWindowVisible=window.occlusionState.contains(.visible) && !window.isMiniaturized
     }
     @objc func toggleSidebar(){model.sidebarHidden.toggle()}
     @objc func reloadSleep(){model.refresh()}
@@ -164,6 +173,7 @@ final class Delegate:NSObject,NSApplicationDelegate {
     @objc func showCheck(){model.page=7;show()}
     @objc func showBattery(){model.page=3;show()}
     @objc func showActivity(){model.trendReturn=false;model.historyReturn=false;model.page=4;model.selected=nil;show()}
+    @objc func showTasks(){model.navigate(11);show()}
     @objc func showQuick(){model.page=5;show()}
     @objc func displayOff(){model.quick.sleepDisplay()}
     @objc func toggleAwake(){if model.quick.until != nil {model.quick.stop();model.quick.refreshList()}else{model.quick.start()};if model.quick.issue != nil{showQuick()}}

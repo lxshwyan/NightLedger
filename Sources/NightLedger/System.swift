@@ -70,6 +70,8 @@ final class Model: ObservableObject {
     @Published var missedSignals=UserDefaults.standard.array(forKey:"review.missed") as? [Date] ?? []
     var sceneTimer:Timer?
     var activityFilter=""
+    @Published var taskWindowVisible=false
+    var taskSearch=""
     let battery = BatteryMonitor()
     let wifi = WifiRule()
     let buildRule = BuildRule()
@@ -106,6 +108,7 @@ final class Model: ObservableObject {
     }
 
     func navigate(_ destination:Int, rule:Int? = nil, record:Date? = nil) {
+        taskSearch=""
         activityFilter=""
         historyReturn = false
         trendReturn = false
