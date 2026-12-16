@@ -207,6 +207,7 @@ final class WindowSwitcher:ObservableObject {
         filter()
     }
     private func filter() {
+        status=nil
         // Chinese input methods may insert syllable separators while composing.
         let term=marked?.replacingOccurrences(of:"'",with:"") ?? query
         results=term.isEmpty ? targets : targets.filter{$0.search.matches(term)}
@@ -214,6 +215,7 @@ final class WindowSwitcher:ObservableObject {
         updateImages()
     }
     func move(_ delta:Int) {
+        status=nil
         if loading {offset+=delta;return}
         let old=index/capacity
         index=WindowSelection.move(index,by:delta,count:results.count)
@@ -240,12 +242,40 @@ final class WindowSwitcher:ObservableObject {
         guard !loading,let item=target ?? selected else {return}
         if item.app.isTerminated {status="应用已退出，请重新选择";return}
         if item.app.processIdentifier==getpid() {dismiss();showMain?();return}
-        item.app.unhide()
-        if !item.app.activate(options:[]) {status="无法激活该应用，请重新选择";return}
+        // Release the nonactivating panel's key focus before requesting a handoff.
+        // A background app can be refused activation even for a valid AX window.
         dismiss()
-        if item.window != nil {
-            Task.detached(priority:.userInitiated) {
-                _=WindowCatalog.raise(item)
+        let token=generation
+        Task { [weak self] in
+            await Task.yield()
+            guard let self,self.generation==token,!item.app.isTerminated else {return}
+            let app=item.app
+            if app.isHidden {app.unhide()}
+            if !app.isActive {
+                if NSApp.isActive {
+                    NSApp.yieldActivation(to:app)
+                    _=app.activate(from:.current,options:[])
+                } else {
+                    _=app.activate(options:[])
+                }
+            }
+            let hasWindow=item.window != nil
+            if hasWindow {
+                _=await Task.detached(priority:.userInitiated){WindowCatalog.raise(item)}.value
+            }
+            // Activation is asynchronous. Only ask Launch Services to reopen the
+            // existing instance if neither AppKit nor the AX request brought it forward.
+            try? await Task.sleep(for:.milliseconds(120))
+            guard self.generation==token,!app.isTerminated,!app.isActive,
+                  NSWorkspace.shared.frontmostApplication?.processIdentifier != app.processIdentifier,
+                  let url=app.bundleURL else {return}
+            let configuration=NSWorkspace.OpenConfiguration()
+            configuration.activates=true
+            configuration.createsNewApplicationInstance=false
+            guard let opened=try? await NSWorkspace.shared.openApplication(at:url,configuration:configuration),
+                  opened.processIdentifier==app.processIdentifier,self.generation==token,!app.isTerminated else {return}
+            if hasWindow {
+                _=await Task.detached(priority:.userInitiated){WindowCatalog.raise(item)}.value
             }
         }
     }

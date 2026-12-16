@@ -113,7 +113,13 @@ enum WindowCatalog {
         if target.minimized || (value(window,kAXMinimizedAttribute) as? Bool == true) {
             guard AXUIElementSetAttributeValue(window,kAXMinimizedAttribute as CFString,kCFBooleanFalse) == .success else {return false}
         }
+        let owner=AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(owner,0.35)
+        if !target.app.isActive {
+            _=AXUIElementSetAttributeValue(owner,kAXFrontmostAttribute as CFString,kCFBooleanTrue)
+        }
         _=AXUIElementSetAttributeValue(window,kAXMainAttribute as CFString,kCFBooleanTrue)
+        _=AXUIElementSetAttributeValue(window,kAXFocusedAttribute as CFString,kCFBooleanTrue)
         if AXUIElementPerformAction(window,kAXRaiseAction as CFString) == .success {return true}
         return value(window,kAXMainAttribute) as? Bool == true && value(window,kAXMinimizedAttribute) as? Bool != true
     }
